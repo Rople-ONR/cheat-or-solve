@@ -88,7 +88,8 @@
   transition:color .18s,filter .18s;
 }
 .result-summary-value.counting {color:#fff3b0;filter:drop-shadow(0 0 9px #ffce3c66)}
-.result-reason {margin:20px 0 0;font-size:16px;line-height:1.5;color:#eed2da;word-break:keep-all;text-wrap:balance}
+.detection-result .result-summary-value.fraction {font-size:clamp(18px,5vw,28px);white-space:nowrap}
+.result-reason {margin:20px 0 0;font-size:20px;line-height:1.55;color:#eed2da;word-break:keep-all;text-wrap:balance}
 .ending-message {
   margin:24px 0 0;padding-top:22px;border-top:1px solid #ffffff14;
   color:#dae0ed;font-size:16px;line-height:1.7;
@@ -114,7 +115,7 @@
   .result-summary-label {font-size:12px}
   .result-summary-value {font-size:28px}
   .arrival-result .result-summary {width:min(100%,264px)}
-  .result-reason {font-size:15px}
+  .result-reason {font-size:18px}
   .ending-message {font-size:14px;line-height:1.65}
   .result-actions {gap:10px;margin-top:22px}
   .result-actions .primary-button,.result-actions .secondary-button {min-height:50px;font-size:19px}
@@ -128,7 +129,7 @@
   .arrival-result .result-summary {width:min(100%,248px)}
   .result-summary-card {gap:8px}
   .result-summary-value {font-size:30px}
-  .result-reason {margin-top:16px;font-size:15px}
+  .result-reason {margin-top:16px;font-size:18px}
   .ending-message {margin-top:18px;padding-top:16px;font-size:14px;line-height:1.6}
   .result-actions {margin-top:20px}
   .result-actions .primary-button,.result-actions .secondary-button {min-height:48px;font-size:20px}
@@ -139,7 +140,7 @@
   .result-summary {margin-top:16px}
   .result-summary-label {font-size:11px}
   .result-summary-value {font-size:26px}
-  .result-reason {margin-top:14px;font-size:14px}
+  .result-reason {margin-top:14px;font-size:17px}
   .ending-message {margin-top:14px;padding-top:13px;font-size:13px;line-height:1.55}
   .result-actions {margin-top:16px}
 }

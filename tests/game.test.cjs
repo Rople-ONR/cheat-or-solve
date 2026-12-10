@@ -13,7 +13,7 @@ function setup() {
       children: id === 'book-meter' ? Array.from({length: 3}, () => ({style: {setProperty() {}}, classList: {remove() {}, add() {}}})) : [],
       paused: true, ended: false, currentTime: 0, playCount: 0,
       attributes:{},getBoundingClientRect(){return {width:1440,height:900};},
-      addEventListener() {}, setAttribute(name,value) {this.attributes[name]=String(value);}, getAttribute(name){return this.attributes[name];}, focus() {}, pause() {this.paused=true;},
+      listeners:{},addEventListener(type,handler) {(this.listeners[type]??=[]).push(handler);}, setAttribute(name,value) {this.attributes[name]=String(value);}, getAttribute(name){return this.attributes[name];}, focus() {}, pause() {this.paused=true;},
       play() {this.paused=false;this.playCount++;return Promise.resolve();},
       cloneNode(){return element(Symbol('audio'));},
       animate() {return {finished: Promise.resolve()};},
@@ -21,7 +21,7 @@ function setup() {
     });
     return elements.get(id);
   };
-  const window = {addEventListener() {}};
+  const window = {listeners:{},addEventListener(type,handler) {(this.listeners[type]??=[]).push(handler);}};
   const context = {
     window, document: {getElementById: element, addEventListener() {}, querySelectorAll: () => [], createElement: () => element(Symbol())},
     matchMedia: () => ({matches: true}), localStorage: {getItem: () => 'off'},
@@ -47,6 +47,56 @@ function setup() {
   game.world = world;game.state = 'running';
   return {game, world, element, context};
 }
+
+function dispatch(target,type,properties={}){
+  const event={target:{closest:()=>null},preventDefault(){},...properties};
+  target.listeners[type]?.forEach(handler=>handler(event));
+}
+
+test('direction keys move one of three lanes per press and cannot pass either edge',()=>{
+  const {game,world,context}=setup(),win=context.window;
+  game.state='finalrun';
+  dispatch(win,'keydown',{key:'ArrowRight'});assert.equal(world.targetX,1.7);
+  dispatch(win,'keydown',{key:'ArrowRight',repeat:true});game.update(.5);assert.equal(world.targetX,1.7);
+  dispatch(win,'keyup',{key:'ArrowRight'});dispatch(win,'keydown',{key:'ArrowRight'});assert.equal(world.targetX,1.7);
+  dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,0);
+  dispatch(win,'keydown',{key:'a',repeat:true});assert.equal(world.targetX,0);
+  dispatch(win,'keyup',{key:'a'});dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,-1.7);
+  dispatch(win,'keyup',{key:'a'});dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,-1.7);
+  for(const state of ['paused','question','detecting','ending','result','menu','climbing']){
+    game.state=state;dispatch(win,'keyup',{key:'d'});dispatch(win,'keydown',{key:'d'});assert.equal(world.targetX,-1.7);
+  }
+});
+
+test('each horizontal swipe changes one lane, ignoring jitter, vertical drags and other fingers',()=>{
+  const {game,world,element,context}=setup(),win=context.window;
+  const touch={pointerType:'touch',pointerId:1,clientX:300,clientY:250};
+  dispatch(element('game'),'pointerdown',touch);
+  dispatch(win,'pointermove',{...touch,clientX:310});assert.equal(world.targetX,0);
+  dispatch(win,'pointermove',{...touch,clientX:380,clientY:400});assert.equal(world.targetX,0);
+  dispatch(win,'pointermove',{...touch,pointerId:2,clientX:400});assert.equal(world.targetX,0);
+  dispatch(win,'pointermove',{...touch,clientX:400});assert.equal(world.targetX,1.7);
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,1.7,'a long gesture cannot move a second time');
+  dispatch(win,'pointerup',touch);assert.equal(game.drag,null);
+  dispatch(element('game'),'pointerdown',touch);dispatch(win,'pointermove',{...touch,clientX:200});assert.equal(world.targetX,0);
+  dispatch(win,'pointercancel',touch);assert.equal(game.drag,null);
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,0);
+  dispatch(element('game'),'pointerdown',touch);game.pause();game.resume();
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,0,'a gesture cannot survive pause and resume');
+});
+
+test('mouse clicks select exact lanes within the game bounds and drags do not also click',()=>{
+  const {world,element,context}=setup(),win=context.window;
+  element('game').getBoundingClientRect=()=>({left:200,width:600,height:700});
+  const mouse={pointerType:'mouse',pointerId:1,button:0,clientY:300};
+  for(const [x,lane] of [[205,-1.7],[500,0],[790,1.7]]){
+    dispatch(element('game'),'pointerdown',{...mouse,clientX:x});
+    dispatch(win,'pointerup',{...mouse,clientX:x});assert.equal(world.targetX,lane);
+  }
+  world.targetX=0;dispatch(element('game'),'pointerdown',{...mouse,clientX:500});
+  dispatch(win,'pointermove',{...mouse,clientX:300});dispatch(win,'pointerup',{...mouse,clientX:790});
+  assert.equal(world.targetX,-1.7,'swipe release cannot select a different lane');
+});
 
 for (const [books, lost, remaining] of [[10,5,5], [5,3,2], [3,2,1], [2,1,1], [1,1,0], [0,0,0], [217,109,108]]) {
   test(`detector: ${books} books loses ${lost}, leaves ${remaining}`, () => {
@@ -239,7 +289,7 @@ test('reduced motion uses a brief black fade instead of a shrinking aperture', (
 
 test('result statistics start at zero and count up one at a time to exact totals', () => {
   const {game,element}=setup();game.motionReduced=false;game.used=20;game.booksLost=7;game.solved=[true,true,false,false,true];
-  game.showResult(false);
+  game.showResult(true);
   assert.equal(element('ending-message').textContent,'');assert.equal(game.endingRevealed,false);
   const entries=game.resultCounters.entries;
   assert.equal(entries.length,2);assert.equal(entries[0].el.textContent,'0/5개');assert.equal(entries[1].el.textContent,'0권');
@@ -300,14 +350,17 @@ test('ending selection passes actual statistics to editable messages and preserv
   assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
 });
 
-test('shortfall text is removed below GAME OVER while scanner reasons remain visible',()=>{
+test('stair failure shows its explicit reason and keeps the scanner footer',()=>{
   const {game,element}=setup();game.failureKind='insufficientBooks';game.failureReason='정상까지 책 52권 부족';game.showResult(false);
-  assert.equal(element('result-reason').hidden,true);assert.equal(element('result-reason').textContent,'');
+  assert.equal(element('result-title').textContent,'GAME OVER');
+  assert.equal(element('result-reason').hidden,false);assert.equal(element('result-reason').textContent,'책이 부족해 정상에 도달하지 못하고 계단에서 추락했습니다.');
+  const footer=element('ending-message').textContent;
   game.failureKind='detected';game.failureReason='AI 감지로 탈락';game.showResult(false);
   assert.equal(element('result-reason').hidden,false);assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
+  assert.equal(element('ending-message').textContent,footer);
 });
 
-test('scanner defeat shows three summary cards and normal endings switch to two cards',()=>{
+test('both failures use three summary cards while summit success switches to two cards',()=>{
   const {game,element}=setup();game.motionReduced=false;game.failureKind='detected';game.used=12;game.booksLost=7;game.solved=[true,true,false,false,false];
   game.showResult(false);
   assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.equal(game.resultCounters,null);
@@ -315,8 +368,8 @@ test('scanner defeat shows three summary cards and normal endings switch to two 
   assert.equal(game.endingRevealed,true);assert.ok(element('ending-message').textContent);
   assert.ok(!element('live-status').textContent.includes('최종 높이'),'spoken result omits the legacy height statistics');
   game.failureKind='insufficientBooks';game.showResult(false);
-  assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.notEqual(game.resultCounters,null);
-  assert.equal(element('result-summary').children.length,2);
+  assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.equal(game.resultCounters,null);
+  assert.equal(element('result-summary').children.length,3);
   game.showResult(true);assert.equal(element('result-summary').hidden,false);assert.equal(element('result-summary').children.length,2);
 });
 
@@ -341,19 +394,21 @@ test('each stair crack reuses a bounded voice pool and stops on mute or restart'
 });
 
 test('reduced motion shows final values immediately and restart cancels pending counts', () => {
-  const {game,element}=setup();game.used=10;game.booksLost=0;game.showResult(false);
+  const {game,element}=setup();game.used=10;game.booksLost=0;game.showResult(true);
   assert.equal(element('result-summary').children[1].children[1].textContent,'10권');assert.equal(game.resultCounters,null);
-  game.motionReduced=false;game.showResult(false);game.update(.8);assert.notEqual(game.resultCounters,null);
+  game.motionReduced=false;game.showResult(true);game.update(.8);assert.notEqual(game.resultCounters,null);
   game.reset();assert.equal(game.resultCounters,null);assert.equal(game.resultPending,false);
   game.state='menu';const count=element('result-height').textContent;game.update(10);assert.equal(element('result-height').textContent,count);
   game.state='ending';game.queueResult(false);game.reset();game.state='menu';game.update(10);
   assert.equal(game.state,'menu');assert.equal(element('result').hidden,true,'a previous ending cannot reopen the result after restart');
 });
 
-test('milestone ending uses the reached stair marker and the actual solved and built totals',()=>{
+test('stair failure shows collected versus required books and only success says summit reached',()=>{
   const {game,element}=setup();game.used=28;game.solved=[true,true,false,true,false];game.failureKind='insufficientBooks';game.showResult(false);
-  assert.equal(element('result-title').textContent,'×2 도달!');
-  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['직접 푼 문제','3/5개'],['쌓은 책','28권']]);
-  assert.equal(element('ending-message').textContent,'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.');
-  game.used=60;game.solved=[true,true,true,true,true];game.showResult(true);assert.equal(element('result-title').textContent,'×5 도달!');
+  assert.equal(element('result-title').textContent,'GAME OVER');
+  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['AI로 넘긴 문제','0개'],['모은 책 / 필요 책','28/60권'],['늘어난 스캐너','0개']]);
+  assert.ok(element('ending-message').textContent.includes('79.4%'));
+  game.used=60;game.solved=[true,true,true,true,true];game.showResult(true);assert.equal(element('result-title').textContent,'정상 도달!');
+  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['직접 푼 문제','5/5개'],['쌓은 책','60권']]);
+  assert.equal(element('result-reason').hidden,true);
 });

@@ -77,12 +77,12 @@ async function run(){
   check(!doc.getElementById('result').classList.contains('game-over'),'success result rendered');
   check(Math.abs(world.player.position.z+win.Course.climbStart+26)<.001,'player arrives before success result');
   fresh(8);game.startClimbing();while(game.state==='climbing')tick(.01);
-  const fallCamera=world.camera.position.clone(),fallView=world.camera.quaternion.clone();tick(.6);
-  check(world.camera.position.equals(fallCamera)&&!world.camera.quaternion.equals(fallView),'camera stays above and rotates to watch the falling player');
+  const fallCamera=world.camera.position.clone(),fallOffset=fallCamera.y-world.player.position.y;tick(.6);
+  check(world.camera.position.y<fallCamera.y&&Math.abs(world.camera.position.y-world.player.position.y-fallOffset)<.001,'camera falls together with the player at a consistent distance');
   tick(3);check(game.state==='result'&&game.used===8&&world.player.position.y<0,'insufficient books cause visible collapse and fall');
-  tick(4);check(doc.querySelector('#result-summary .result-summary-card:last-child strong').textContent==='8권'&&game.resultCounters===null,'sequential result counters finish at their actual totals');
-  check(win.Endings.ready&&doc.getElementById('ending-message').textContent.length>0,'editable JSON ending message appears after the counters finish');
-  check(doc.getElementById('result-reason').hidden&&doc.getElementById('result-reason').textContent==='','shortfall text is removed below GAME OVER');
+  tick(4);check(doc.querySelectorAll('#result-summary .result-summary-card').length===3&&doc.querySelector('#result-summary .result-summary-card:nth-child(2) strong').textContent==='8/60권'&&game.resultCounters===null,'stair failure shows collected and required books in its middle card');
+  check(win.Endings.ready&&doc.getElementById('ending-message').textContent===win.Endings.get('detected').message,'stair failure retains the scanner ending footer');
+  check(doc.getElementById('result-title').textContent==='GAME OVER'&&doc.getElementById('result-reason').textContent.includes('계단에서 추락'),'stair failure clearly explains its own cause');
   for(const [width,height] of [[1440,900],[1024,600],[800,600],[390,700],[360,640]]){
     frame.style.width=width+'px';frame.style.height=height+'px';
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));

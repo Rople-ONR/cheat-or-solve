@@ -314,7 +314,7 @@
     }
     animateCharacter(name,moving=true) {
       const a=this.actions?.[name];if(!a)return;
-      if(this.action!==a){if(this.action)this.action.fadeOut(.15);a.reset().setEffectiveTimeScale(1).fadeIn(.15).play();this.action=a;}
+      if(this.action!==a){if(this.action)this.action.fadeOut(.15);a.reset().setEffectiveTimeScale(name==='Running'?1.5:1).fadeIn(.15).play();this.action=a;}
       a.paused=!moving;if(!moving){a.time=.12;this.mixer.update(0);}
     }
     makeBook(large=false,ghost=false) {
@@ -442,7 +442,9 @@
       }
     }
     move(dt,distance,moving) {
+      this.targetX=COURSE.lanes[COURSE.laneIndexForX(this.targetX)];
       this.distance=distance;this.x+=(this.targetX-this.x)*(1-Math.exp(-dt*13));
+      if(Math.abs(this.targetX-this.x)<.01)this.x=this.targetX;
       this.player.position.set(this.x,0,-distance);
       this.player.rotation.z=clamp((this.targetX-this.x)*-.08,-.14,.14);
       if(moving)this.animateCharacter('Running',true);else this.animateCharacter('Walking',false);
@@ -477,7 +479,7 @@
         const seconds=t*1.6,fall=Math.max(0,seconds-.4),across=clamp(seconds/.4,0,1);
         this.player.position.set(from.x+(edge-from.x)*ease(across),from.y-6.6*fall*fall,from.z-seconds);
         this.player.rotation.z=side*Math.min(.85,seconds*.65);
-        const p=this.player.position;this.camera.lookAt(p.x,p.y+.9,p.z);
+        const p=this.player.position;this.camera.position.set(p.x+side*5,p.y+6.5,p.z+8.5);this.camera.lookAt(p.x,p.y+.9,p.z);
       },()=>{this.animateCharacter('Head_Hold_in_Pain',false);complete();},false);
     }
     collapseStairs(complete,onBreak=()=>{}) {
@@ -506,7 +508,7 @@
         const seconds=Math.max(0,t*duration-.22);
         this.player.position.set(from.x+seconds*.3,from.y-7.8*seconds*seconds,from.z-Math.min(3,seconds*3));
         this.player.rotation.z=Math.min(.7,seconds*.4);
-        const p=this.player.position;this.camera.lookAt(p.x,p.y+.9,p.z);
+        const p=this.player.position;this.camera.position.set(p.x+4.6,p.y+6.5,p.z+7.4);this.camera.lookAt(p.x,p.y+.9,p.z);
       },complete,false);
     }
     update(dt) {

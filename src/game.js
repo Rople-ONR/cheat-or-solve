@@ -54,17 +54,31 @@
       $('result-home-button').addEventListener('click',()=>this.home());
       $('ai-button').addEventListener('click',()=>this.answer(null,true));
       $('sound-button').addEventListener('click',()=>{this.sound=!this.sound;this.updateSoundButton();if(this.sound){this.unlockAudio();this.tone(660,.1);}this.syncMusic();try{localStorage.setItem('cheat-or-solve-sound',this.sound?'on':'off');}catch{}});
-      window.addEventListener('pointerup',()=>{this.drag=null;});
+      window.addEventListener('pointerup',e=>{
+        const drag=this.drag;if(!drag||e.pointerId!==drag.id)return;
+        if(!drag.swiped&&e.pointerType==='mouse'&&['running','finalrun'].includes(this.state))this.world.targetX=this.screenToLane(e.clientX);
+        this.drag=null;
+      });
       window.addEventListener('pointercancel',()=>{this.drag=null;});
       $('game').addEventListener('pointerdown',e=>{
-        if(e.target.closest('button')||!['running','finalrun'].includes(this.state))return;
-        if(e.pointerType==='mouse')this.world.targetX=this.screenToLane(e.clientX);
-        this.drag={x:e.clientX,target:this.world.targetX};
+        if(e.target.closest('button')||!['running','finalrun'].includes(this.state)||e.isPrimary===false||(e.pointerType==='mouse'&&e.button!==0))return;
+        this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,swiped:false};
       });
-      window.addEventListener('pointermove',e=>{if(!this.drag||!['running','finalrun'].includes(this.state))return;const sensitivity=6/Math.min(window.innerWidth,620);this.world.targetX=Math.max(-2.13,Math.min(2.13,this.drag.target+(e.clientX-this.drag.x)*sensitivity));});
+      window.addEventListener('pointermove',e=>{
+        const drag=this.drag;if(!drag||e.pointerId!==drag.id||drag.swiped||!['running','finalrun'].includes(this.state))return;
+        const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+        const threshold=Math.max(24,Math.min(48,$('game').getBoundingClientRect().width*.08));
+        if(Math.abs(dx)<threshold||Math.abs(dx)<Math.abs(dy)*1.2)return;
+        this.shiftLane(Math.sign(dx));drag.swiped=true;
+      });
       window.addEventListener('keydown',e=>{
         if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)&&!e.target.closest('button'))e.preventDefault();
-        this.keys[e.key.toLowerCase()]=true;
+        const key=e.key.toLowerCase();
+        if(!e.repeat&&!this.keys[key]){
+          if(key==='arrowleft'||key==='a')this.shiftLane(-1);
+          if(key==='arrowright'||key==='d')this.shiftLane(1);
+        }
+        this.keys[key]=true;
         if(e.key==='Escape'){if(this.state==='paused')this.resume();else this.pause();}
         if(this.state==='question'&&['1','2','3'].includes(e.key))this.answer(this.currentQuestion.options[Number(e.key)-1]);
         this.trapFocus(e);
@@ -74,7 +88,16 @@
       document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause();this.syncMusic();});
       $('answer-options').addEventListener('click',e=>{const b=e.target.closest('[data-answer]');if(b)this.answer(Number(b.dataset.answer));});
     }
-    screenToLane(x){return Math.max(-2.13,Math.min(2.13,(x/innerWidth-.5)*6));}
+    screenToLane(x){
+      const {left=0,width}=$('game').getBoundingClientRect();
+      const index=Math.max(0,Math.min(COURSE.lanes.length-1,Math.floor((x-left)/Math.max(1,width)*COURSE.lanes.length)));
+      return COURSE.lanes[index];
+    }
+    shiftLane(direction){
+      if(!['running','finalrun'].includes(this.state))return;
+      const index=COURSE.laneIndexForX(this.world.targetX);
+      this.world.targetX=COURSE.lanes[Math.max(0,Math.min(COURSE.lanes.length-1,index+Math.sign(direction)))];
+    }
     reset(){
       this.resultFireworks?.reset();
       this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();
@@ -181,7 +204,7 @@
     }
     openQuestion(){
       this.questionClosed=false;
-      this.state='question';this.world.animateCharacter('Walking',false);this.world.player.rotation.z=0;
+      this.state='question';this.drag=null;this.world.animateCharacter('Walking',false);this.world.player.rotation.z=0;
       this.world.beginStudy(this.stage,this.questionIndex);
       this.playReadingSound();
       const q=this.currentQuestion;$('question-panel').style.setProperty('--level',q.color);
@@ -246,7 +269,7 @@
     }
     pause(){
       if(!['running','finalrun','question','climbing','ready','resolving','detecting'].includes(this.state))return;
-      this.previousState=this.state;this.previousFocus=document.activeElement;this.state='paused';this.syncMusic();this.keys={};
+      this.previousState=this.state;this.previousFocus=document.activeElement;this.state='paused';this.syncMusic();this.keys={};this.drag=null;
       $('swipe-tutorial').classList.add('is-paused');
       $('question-panel').hidden=true;$('modal-layer').hidden=false;$('pause-panel').hidden=false;$('resume-button').focus({preventScroll:true});
     }
@@ -277,7 +300,7 @@
       if(!success)this.failureKind='insufficientBooks';
       if(!success)this.playGameOver();
       if(!success)this.failureReason=`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
-      $('ending-notice').textContent=success?'정상 도착!':'책 계단이 무너집니다';$('ending-notice').hidden=false;
+      $('ending-notice').textContent=success?'정상 도달!':'책 계단이 무너집니다';$('ending-notice').hidden=false;
       if(!success)[...$('book-meter').children].forEach((cell,i)=>{const offset=COURSE.checkpointIndex(i,0);if(this.solved.slice(offset,offset+QUIZ.questionsPerLevel[i]).includes(false))cell.classList.add('missing');});
       this.world.finish(success,this.used,()=>this.queueResult(success),(order,total)=>this.playStairBreak(order,total));
     }
@@ -317,14 +340,16 @@
         this.resultFireworks?.reset();
         if(success&&!this.motionReduced)this.resultFireworks?.start();
         $('ending-notice').hidden=true;$('detection-notice').hidden=true;
-        const values={used:this.used,height:(this.used*COURSE.stepHeight).toFixed(1),multiplier:COURSE.multiplierForBooks(this.used),solved:this.solved.filter(Boolean).length,totalQuestions:QUIZ.totalQuestions,booksLost:this.booksLost,aiBooksLost:this.aiBooksLost,aiUses:this.aiUses,booksDisappeared:this.booksLost+this.aiBooksLost,scannersAdded:this.aiUses,missing:Math.max(0,COURSE.requiredBooks-this.used)};
-        const detected=!success&&this.failureKind==='detected';
-        const ending=window.Endings?.get(success?'success':this.failureKind,values)||{title:detected?'GAME OVER':`×${values.multiplier} 도달!`,message:detected?'다시 도전해 보세요.':'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.'};
+        const values={used:this.used,requiredBooks:COURSE.requiredBooks,height:(this.used*COURSE.stepHeight).toFixed(1),multiplier:COURSE.multiplierForBooks(this.used),solved:this.solved.filter(Boolean).length,totalQuestions:QUIZ.totalQuestions,booksLost:this.booksLost,aiBooksLost:this.aiBooksLost,aiUses:this.aiUses,booksDisappeared:this.booksLost+this.aiBooksLost,scannersAdded:this.aiUses,missing:Math.max(0,COURSE.requiredBooks-this.used)};
+        const failed=!success,detected=failed&&this.failureKind==='detected';
+        const failureReason=detected?'결국 스캐너에 감지되어 탈락했습니다.':'책이 부족해 정상에 도달하지 못하고 계단에서 추락했습니다.';
+        const ending=window.Endings?.get(success?'success':this.failureKind,values)||{title:failed?'GAME OVER':'정상 도달!',message:failed?'실제로 대학생 10명 중 8명(79.4%)이 AI를 자주 쓰지만,\n그중 배우고 탐구하기 위해 쓰는 사람은 8.1%뿐입니다.\n\n빠른 답보다 오래 남는 건 나의 실력입니다. 이번엔 직접 풀어 보세요.':'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.'};
         this.endingMessage=ending.message;this.endingRevealed=false;$('ending-message').textContent='';$('ending-message').dataset.message=ending.message;$('ending-message').classList.remove('revealed');
-        $('result').classList.toggle('game-over',detected);$('result-title').textContent=ending.title;$('result-mark').textContent=detected?'×':'⚑';
-        $('result').classList.toggle('detection-result',detected);
-        $('result').classList.toggle('arrival-result',!detected);
-        const summary=ending.summary??(detected?`AI로 넘긴 문제 ${values.aiUses}개 · 사라진 책 ${values.booksDisappeared}권 · 늘어난 스캐너 ${values.scannersAdded}개`:`직접 푼 문제 ${values.solved}/${values.totalQuestions}개 · 쌓은 책 ${values.used}권`);
+        $('result').classList.toggle('game-over',failed);$('result-title').textContent=ending.title;$('result-mark').textContent=failed?'×':'⚑';
+        $('result').classList.toggle('detection-result',failed);
+        $('result').classList.toggle('arrival-result',!failed);
+        const failureSummary=detected?`AI로 넘긴 문제 ${values.aiUses}개 · 사라진 책 ${values.booksDisappeared}권 · 늘어난 스캐너 ${values.scannersAdded}개`:`AI로 넘긴 문제 ${values.aiUses}개 · 모은 책 / 필요 책 ${values.used}/${values.requiredBooks}권 · 늘어난 스캐너 ${values.scannersAdded}개`;
+        const summary=ending.summary??(failed?failureSummary:`직접 푼 문제 ${values.solved}/${values.totalQuestions}개 · 쌓은 책 ${values.used}권`);
         const counters=[];
         const summaryCards=summary.split('·').map(text=>text.trim()).filter(Boolean).map(text=>{
           const card=document.createElement('span');card.className='result-summary-card';
@@ -332,8 +357,9 @@
           if(parts){
             const label=document.createElement('span');label.className='result-summary-label';label.textContent=parts[1];
             const value=document.createElement('strong');value.className='result-summary-value';value.textContent=parts[2];
+            if(parts[2].includes('/'))value.classList.add('fraction');
             card.replaceChildren(label,value);
-            if(!detected){
+            if(!failed){
               const number=parts[2].match(/^(\d+)(\/\d+)?(개|권)$/);
               if(number)counters.push({el:value,target:Number(number[1]),duration:.75,format:n=>`${Math.floor(n)}${number[2]||''}${number[3]}`});
             }
@@ -343,13 +369,13 @@
         $('result-summary').replaceChildren(...summaryCards);$('result-summary').hidden=!summary;
         $('result-height-block').hidden=true;$('result-stats').hidden=true;
         for(const id of ['result-height','solved-count','used-count','lost-count'])$(id).textContent='';
-        if(detected){
+        if(failed){
           this.clearResultCounters();
           this.revealEndingMessage();
         }else this.startResultCounters(counters);
-        const reason=detected?(ending.reason??'결국 스캐너에 감지되어 탈락했습니다.'):(ending.reason||'');
+        const reason=failed?(ending.reason??failureReason):(ending.reason||'');
         $('result-reason').textContent=reason;$('result-reason').hidden=!reason;
-        $('result-mark').style.color=detected?'#ff718a':'#ffe13f';
+        $('result-mark').style.color=failed?'#ff718a':'#ffe13f';
         $('play-again-button').focus({preventScroll:true});this.announce(`${ending.title}. ${summary}. ${reason}`);
         if(success){this.tone(784,.2);this.after(.2,()=>this.tone(1047,.35));}
     }
@@ -394,8 +420,6 @@
       for(let i=this.jobs.length-1;i>=0;i--){if(this.jobs[i].at<=this.clock){const job=this.jobs.splice(i,1)[0];job.fn();}}
       if(this.state==='result'){this.updateResultCounters(dt);this.resultFireworks?.update(dt);return;}
       if(['running','finalrun'].includes(this.state)){
-        if(this.keys.arrowleft||this.keys.a)this.world.targetX=Math.max(-2.13,this.world.targetX-dt*4.7);
-        if(this.keys.arrowright||this.keys.d)this.world.targetX=Math.min(2.13,this.world.targetX+dt*4.7);
         this.distance+=dt*COURSE.speed;
         if(this.state==='running'){
           const stop=COURSE.gateStops[this.stage][this.questionIndex]+this.stage*COURSE.levelLength;

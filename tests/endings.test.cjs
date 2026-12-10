@@ -21,7 +21,7 @@ test('editable JSON loads afresh and substitutes the ending statistics',async()=
   assert.equal(endings.ready,true);assert.equal(endings.error,null);assert.deepEqual(events,['endings-ready']);
   assert.equal(requests[0].url,'ending-messages.json');assert.equal(requests[0].options.cache,'no-store');
   const success=endings.get('success',{used:60,height:'7.2',multiplier:5,solved:5,totalQuestions:5});
-  assert.equal(success.title,'×5 도달!');assert.equal(success.summary,'직접 푼 문제 5/5개 · 쌓은 책 60권');
+  assert.equal(success.title,'정상 도달!');assert.equal(success.summary,'직접 푼 문제 5/5개 · 쌓은 책 60권');
   assert.equal(success.message,'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.');
   assert.equal(endings.get('insufficientBooks',{missing:12}).message,catalog.insufficientBooks.message);
   assert.ok(!catalog.insufficientBooks.message.includes('{missing}'),'default final wording does not repeat the removed shortfall');
@@ -49,11 +49,14 @@ test('scanner ending keeps the supplied copy and substitutes only the game total
   assert.ok(!result.summary.includes('{'));
 });
 
-test('normal endings use the requested milestone title, two totals and final sentence',async()=>{
+test('stair failure shows collected versus required books while keeping the scanner footer',async()=>{
   const {endings}=await load(catalog);
-  for(const kind of ['success','insufficientBooks']){
-    const ending=endings.get(kind,{multiplier:5,solved:5,totalQuestions:5,used:28});
-    assert.equal(ending.title,'×5 도달!');assert.equal(ending.summary,'직접 푼 문제 5/5개 · 쌓은 책 28권');
-    assert.equal(ending.message,'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.');assert.equal(ending.reason,'');
-  }
+  const values={multiplier:5,solved:5,totalQuestions:5,used:28,requiredBooks:60,aiUses:2,booksDisappeared:20,scannersAdded:2};
+  const success=endings.get('success',{...values,used:60}),stairs=endings.get('insufficientBooks',values),scanner=endings.get('detected',values);
+  assert.equal(success.title,'정상 도달!');assert.equal(success.summary,'직접 푼 문제 5/5개 · 쌓은 책 60권');
+  assert.equal(success.message,'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.');assert.equal(success.reason,'');
+  for(const field of ['title','message'])assert.equal(stairs[field],scanner[field]);
+  assert.equal(stairs.summary,'AI로 넘긴 문제 2개 · 모은 책 / 필요 책 28/60권 · 늘어난 스캐너 2개');
+  assert.equal(stairs.reason,'책이 부족해 정상에 도달하지 못하고 계단에서 추락했습니다.');
+  assert.notEqual(stairs.reason,scanner.reason);
 });

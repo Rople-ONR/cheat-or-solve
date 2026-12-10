@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const gatesPerLevel=Object.freeze([2,2,1]);
+  const lanes=Object.freeze([-1.7,0,1.7]);
   const gateStops=Object.freeze([Object.freeze([55,111]),Object.freeze([55,111]),Object.freeze([111])]);
   const booksPerLevel=20,requiredBooks=booksPerLevel*gateStops.length;
   const gatePickups=Object.freeze(gateStops.map(stops=>Object.freeze(stops.map((stop,index)=>{
@@ -10,7 +11,8 @@
   window.Course = Object.freeze({
     levels:3,
     levelLength:120,
-    lanes:Object.freeze([-1.7,0,1.7]),
+    lanes,
+    laneIndexForX:x=>lanes.reduce((nearest,lane,index)=>Math.abs(x-lane)<Math.abs(x-lanes[nearest])?index:nearest,1),
     booksPerLevel,requiredBooks,
     stepHeight:7.2/requiredBooks,
     stepDepth:17.4/requiredBooks,
@@ -20,6 +22,6 @@
     gateOffset:1.5,
     gateClearance:2.5,
     climbStart:374,
-    speed:5.8
+    speed:8.7
   });
 })();

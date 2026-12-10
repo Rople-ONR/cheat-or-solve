@@ -13,13 +13,27 @@ class Position {
   lerpVectors(a,b,t){return this.set(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t);}
 }
 const context={window:{Course:{}},AFRAME:{THREE:{Vector3:Position},registerComponent(){}}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/course.js'),'utf8'),context);
 // Expose the existing class only inside this test's VM, without booting a scene.
 const source=fs.readFileSync(path.join(__dirname,'../src/world.js'),'utf8')
   .replace('  AFRAME.registerComponent(', '  window.TestWorld=RunnerWorld;\n  AFRAME.registerComponent(');
 vm.runInNewContext(source,context);
 
+test('lane changes travel smoothly and settle exactly on one of the three lane centers',()=>{
+  const world=Object.create(context.window.TestWorld.prototype);
+  world.player={position:new Position(),rotation:{}};world.blob={position:new Position()};world.animateCharacter=()=>{};world.x=0;
+  for(const [requested,lane] of [[1.3,1.7],[100,1.7],[.2,0],[-100,-1.7]]){
+    world.targetX=requested;const before=world.x;
+    world.move(1/60,10,true);assert.equal(world.targetX,lane);
+    assert.ok(world.x>=Math.min(before,lane)&&world.x<=Math.max(before,lane));
+    if(before!==lane)assert.notEqual(world.x,lane,'changing lanes is animated');
+    for(let frame=0;frame<60;frame++)world.move(1/60,10,true);
+    assert.equal(world.x,lane);assert.equal(world.player.position.x,lane);assert.equal(world.blob.position.x,lane);
+  }
+});
+
 for(const method of ['collapseStairs','detectorDefeat']){
-  test(`${method} holds the camera above while turning to watch the falling player`,()=>{
+  test(`${method} carries the camera down with the falling player`,()=>{
     const world=Object.create(context.window.TestWorld.prototype),tweens=[];
     world.player={position:new Position(0,1,-380),rotation:{}};
     world.camera={position:new Position(4,5,-372),lookCalls:0,lookAt(...target){this.lookCalls++;this.target=target;}};
@@ -28,13 +42,15 @@ for(const method of ['collapseStairs','detectorDefeat']){
     let finished=false;world[method](()=>finished=true);
     const startY=world.player.position.y,cameraPosition=world.camera.position.clone();
     assert.ok(cameraPosition.y>startY+6);
+    const offset={x:cameraPosition.x-world.player.position.x,y:cameraPosition.y-startY,z:cameraPosition.z-world.player.position.z};
     for(let frame=0;frame<=100;frame++){
       [...tweens].reverse().forEach(tween=>tween.update(frame/100));
       const camera=world.camera.position,player=world.player.position;
-      assert.deepEqual(camera,cameraPosition);
+      for(const axis of ['x','y','z'])assert.ok(Math.abs(camera[axis]-player[axis]-offset[axis])<1e-8,'camera keeps its distance from the player');
       assert.deepEqual(world.camera.target,[player.x,player.y+.9,player.z]);
     }
     assert.ok(world.camera.lookCalls>100);assert.ok(world.player.position.y<startY-5);
+    assert.ok(world.camera.position.y<cameraPosition.y-5,'camera falls together with the player');
     if(method==='detectorDefeat')assert.ok(Math.abs(world.player.position.x)>3,'player falls beyond the road edge');
     tweens.forEach(tween=>tween.complete());assert.equal(finished,true);
   });
