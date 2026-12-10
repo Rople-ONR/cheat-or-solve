@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>Game browser verification</title>
+<style>body{margin:0;background:#142040;color:white;font:14px system-ui}iframe{position:fixed;inset:0;border:0;width:100%;height:100%}#report{position:fixed;z-index:2;left:8px;bottom:8px;max-width:90vw;background:#102035ec;border:1px solid #7bb08c;border-radius:8px;padding:10px;white-space:pre-wrap}button{margin:4px;padding:7px;cursor:pointer}#log{max-height:160px;overflow:auto}</style>
+<iframe id="game-frame" src="../index.html" title="Game under test"></iframe>
+<div id="report"><b id="status">모델 로딩 중…</b><div id="log"></div><button data-view="run">책 배치</button><button data-view="detector">감지기</button><button data-view="detection">책 소멸</button><button data-view="failure">추락</button><button data-view="success">성공</button><button data-view="mobile">모바일 크기</button></div>
+<script>
+const frame=document.getElementById('game-frame'),log=document.getElementById('log'),status=document.getElementById('status');
+const results=[];let game,world,doc,win;
+const check=(condition,message)=>{if(!condition)throw Error(message);results.push(message);log.textContent=results.map(s=>'PASS '+s).join('\n');};
+function tick(seconds){for(let n=0;n<Math.ceil(seconds*120);n++){game.update(1/120);if(game.state!=='paused')world.update(1/120);}}
+function fresh(books=0){game.reset();game.sound=false;game.state='running';game.books=books;game.levelBooks=[books,0,0];world.setResources(books);world.mode='follow';world.move(.1,0,true);doc.getElementById('hud').hidden=false;}
+function scanner(books){fresh(books);world.hazards.activateFrom(1,1);game.aiUses=1;const item=world.hazards.items[0];game.distance=item.distance;world.move(.1,game.distance,true);game.state='question';world.hazards.update(.6,world.time,game);game.state='running';item.hit=false;item.wake=1;game.invulnerableUntil=0;world.player.position.x=item.scanX;world.x=item.scanX;world.targetX=item.scanX;return item;}
+function render(){world.scene.object3D.updateMatrixWorld(true);world.scene.renderer.render(world.scene.object3D,world.camera);}
+function view(name){
+  if(name==='mobile'){frame.style.width='390px';frame.style.height='700px';frame.contentWindow.dispatchEvent(new Event('resize'));render();return;}
+  frame.style.width='100%';frame.style.height='100%';
+  if(name==='run'){fresh(8);game.distance=12;world.move(.1,12,true);world.camera.position.set(0,5.4,-3.2);world.camera.lookAt(0,.9,-19);}
+  if(name==='detector'){const item=scanner(12);game.state='question';world.x=-1.7;world.player.position.x=-1.7;game.distance=item.distance-7;world.player.position.z=-game.distance;world.camera.position.set(1,5.4,-game.distance+8.8);world.camera.lookAt(0,.9,-game.distance-7);world.hazards.update(.01,world.time,game);}
+  if(name==='detection'){const item=scanner(15);game.hitObstacle(item);tick(.85);}
+  if(name==='failure'){fresh(8);game.startClimbing();tick(8);}
+  if(name==='success'){fresh(win.Course.requiredBooks);game.startClimbing();tick(13);}
+  if(name==='gate'){fresh();const gate=world.levelGates[0];game.distance=-gate.position.z-10;world.move(.1,game.distance,true);world.camera.position.set(0,5.4,-game.distance+8.8);world.camera.lookAt(0,2.5,gate.position.z);}
+  render();
+}
+document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>view(button.dataset.view));
+async function run(){
+  win=frame.contentWindow;doc=frame.contentDocument;
+  await new Promise((resolve,reject)=>{const start=Date.now();const timer=setInterval(()=>{if(win.game?.state==='menu'){clearInterval(timer);resolve();}else if(Date.now()-start>60000){clearInterval(timer);reject(Error('Game/model load timed out'));}},100);});
+  doc=frame.contentDocument;game=win.game;world=win.runnerWorld;world.scene.pause();
+  if(new URLSearchParams(location.search).has('preview')){
+    view(new URLSearchParams(location.search).get('view')||'failure');status.textContent='화면 확인';
+    if(new URLSearchParams(location.search).has('animate')){
+      const animate=()=>{world.time+=1/60;world.hazards.update(1/60,world.time,game);render();requestAnimationFrame(animate);};requestAnimationFrame(animate);
+    }
+    return;
+  }
+  win.addEventListener('error',e=>{status.textContent='ERROR '+e.message;});
+  check(world.hazards.modelReady&&world.hazards.items.every(i=>i.model),'detector.glb attached to every scanner');
+  const mounts=world.hazards.items.map(i=>i.root.position.clone()),heads=world.hazards.items.map(i=>i.projector.quaternion.clone());
+  world.hazards.items.forEach(item=>world.hazards.updateScanner(item,1.4));
+  check(world.hazards.items.every((item,i)=>item.root.position.equals(mounts[i])&&!item.projector.quaternion.equals(heads[i])),'roadside mounts stay fixed while all detector heads rotate');
+  check(new Set(world.hazards.items.map(i=>i.direction)).size===2&&new Set(world.hazards.items.map(i=>i.pattern)).size===3,'detectors have opposing directions and three different sweep patterns');
+  check(new Set(world.hazards.items.map(i=>i.mount)).size===3&&world.hazards.items[0].mount==='overhead','detectors are mounted to the left, right and above the track');
+  check(world.hazards.items.filter(i=>i.mount==='overhead').every(i=>i.projector.position.y>4.5&&i.beamOrigin.y>4),'overhead detectors shine down from above the player');
+  check(world.hazards.items.every(i=>i.model.rotation.x===Math.PI/2&&i.model.rotation.y===0),'the broad SCANNER face is oriented towards the beam');
+  check(world.bookModelReady&&world.rows.every(r=>r.mesh.children.length===1),'book GLB attached to every pickup');
+  const floating=world.rows[0],initialTime=world.time;world.time=0;world.floatPickup(floating);
+  const low=floating.mesh.position.y,angle=floating.mesh.rotation.y;world.time=.8;world.floatPickup(floating);
+  check(floating.mesh.position.y!==low&&floating.mesh.rotation.y!==angle&&floating.mesh.position.y>=.5,'book items float above the road and slowly rotate');world.time=initialTime;
+  check(!('aiGates' in world)&&!('aiGateStops' in win.Course),'AI ×3 gates removed');
+  fresh();const positions=world.rows.map(r=>r.distance);world.scatterPickups();
+  check(world.rows.length===60&&world.rows.some((r,i)=>r.distance!==positions[i]),'60 books randomized again on restart');
+  check([0,1,2].every(stage=>world.rows.filter(r=>r.stage===stage).length===20),'exactly 20 collectible books per stage, across all lanes');
+  check(world.levelGates.length===3&&world.levelGates.every(g=>g.userData.leaves.length===2),'three school gates with opening leaves');
+  for(const [before,after] of [[10,5],[5,2],[3,1],[1,0],[0,0]]){
+    const item=scanner(before);check(game.hitObstacle(item),'detector hit accepted with '+before+' books');
+    const distance=game.distance,time=world.time;
+    if(before){tick(.45);check(game.distance===distance&&world.time===time,'world frozen during loss of '+before);}
+    tick(4.5);check(game.books===after,'book penalty '+before+' → '+after);
+    check(after?game.state==='running':game.state==='result','correct continuation after '+before+' books');
+  }
+  const item=scanner(9);game.hitObstacle(item);tick(.5);const ghosts=world.lossVisuals.length;
+  game.pause();const clock=game.clock;tick(.5);check(game.clock===clock&&world.lossVisuals.length===ghosts,'pause freezes disappearance');game.resume();tick(2);check(game.books===4,'disappearance resumes once');
+  scanner(9);game.hitObstacle(world.hazards.items[0]);tick(.5);game.reset();check(world.lossVisuals.length===0&&world.bookMeshes.length===0,'restart cleans loss meshes and stack');
+  fresh();let simulated=0;
+  while(game.state!=='result'&&simulated<100){
+    if(game.state==='question')game.answer(game.currentQuestion.answer);
+    if(game.state==='running'&&!game.gatePassing){const next=world.rows.find(r=>r.stage===game.stage&&r.gate===game.questionIndex&&!r.collected&&!r.missed);if(next)world.targetX=next.mesh.position.x;}
+    tick(.05);simulated+=.05;
+  }
+  check(game.state==='result'&&game.used===60&&game.books===0,'complete 5-question run can collect all 60 books and reach the summit');
+  check(world.levelGates.every(g=>g.userData.opened&&g.userData.leaves.every(({leaf})=>Math.abs(leaf.rotation.y)>1.4)),'all three school gates open after completing their levels');
+  check(!doc.getElementById('result').classList.contains('game-over'),'success result rendered');
+  check(Math.abs(world.player.position.z+win.Course.climbStart+26)<.001,'player arrives before success result');
+  fresh(8);game.startClimbing();while(game.state==='climbing')tick(.01);
+  const fallCamera=world.camera.position.clone(),fallView=world.camera.quaternion.clone();tick(.6);
+  check(world.camera.position.equals(fallCamera)&&world.camera.quaternion.equals(fallView),'camera position and orientation remain fixed throughout the fall');
+  tick(3);check(game.state==='result'&&game.used===8&&world.player.position.y<0,'insufficient books cause visible collapse and fall');
+  tick(4);check(doc.getElementById('used-count').textContent==='8권'&&game.resultCounters===null,'sequential result counters finish at their actual totals');
+  check(doc.getElementById('result-reason').textContent.includes('52권 부족'),'failure explains exact book shortfall');
+  for(const [width,height] of [[1440,900],[1024,600],[800,600],[390,700],[360,640]]){
+    frame.style.width=width+'px';frame.style.height=height+'px';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    doc.getElementById('result').getAnimations({subtree:true}).forEach(a=>a.finish());
+    const rect=selector=>doc.querySelector(selector).getBoundingClientRect();
+    const title=rect('#result-title'),reason=rect('#result-reason'),heightBox=rect('.result-height'),stats=rect('.result-stats'),actions=rect('.result-actions');
+    check(title.bottom<=reason.top&&reason.bottom<=heightBox.top&&heightBox.bottom<=stats.top&&stats.bottom<actions.top,`result text and buttons do not overlap at ${width}×${height}`);
+    check([title,reason,heightBox,stats,actions].every(r=>r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height),`all result content fits inside ${width}×${height}`);
+  }
+  frame.style.width='100%';frame.style.height='100%';
+  fresh(win.Course.requiredBooks);game.startClimbing();tick(9.5);check(game.state==='result','60 stairs and arrival complete within 9.5 seconds');
+  fresh();check(world.levelGates.every(g=>!g.userData.opened&&g.userData.leaves.every(({leaf})=>leaf.rotation.y===0)),'restart closes all school gates');
+  const payload={passed:results.length,results};status.textContent=results.length+' browser checks passed';
+  fetch('/__test-report',{method:'POST',body:JSON.stringify(payload)}).catch(()=>{});
+  view(new URLSearchParams(location.search).get('view')||'detector');
+}
+run().catch(error=>{status.textContent='FAIL '+error.message;log.textContent+='\n'+error.stack;fetch('/__test-report',{method:'POST',body:JSON.stringify({error:error.message,stack:error.stack,results})}).catch(()=>{});});
+</script></html>

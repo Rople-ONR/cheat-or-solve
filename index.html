@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#3078ed">
-  <meta name="description" content="Cheat or Solve? 문제지를 모으고, 나의 선택으로 책 계단을 완성하는 3D 러너 게임.">
+  <meta name="description" content="Cheat or Solve? 책을 모으고, 감지기를 피해 책 계단을 완성하는 3D 러너 게임.">
   <title>Cheat or Solve?</title>
   <link rel="icon" href="assets/image/bookImg.png">
   <link rel="stylesheet" href="src/styles.css">
@@ -22,8 +22,10 @@
         <a-asset-item id="runner-asset" src="assets/model/model.glb"></a-asset-item>
         <a-asset-item id="school" src="assets/model/school.glb"></a-asset-item>
         <a-asset-item id="desk-asset" src="assets/model/study_desk.glb"></a-asset-item>
+        <a-asset-item id="detector-asset" src="assets/model/detector.glb"></a-asset-item>
+        <a-asset-item id="book-asset" src="assets/model/book_model.glb"></a-asset-item>
       </a-assets>
-      <a-entity id="world"><a-entity id="school-model" gltf-model="#school" visible="false"></a-entity><a-entity id="desk-template" gltf-model="#desk-asset" visible="false"></a-entity></a-entity>
+      <a-entity id="world"><a-entity id="school-model" gltf-model="#school" visible="false"></a-entity><a-entity id="desk-template" gltf-model="#desk-asset" visible="false"></a-entity><a-entity id="detector-template" gltf-model="#detector-asset" visible="false"></a-entity><a-entity id="book-template" gltf-model="#book-asset" visible="false"></a-entity></a-entity>
       <a-entity id="player">
         <a-entity id="player-model" gltf-model="#runner-asset" rotation="0 180 0"></a-entity>
       </a-entity>
@@ -33,6 +35,8 @@
     </a-scene>
 
     <audio id="background-music" src="assets/sound/backgroundMusic.mp3" loop preload="metadata"></audio>
+    <audio id="game-over-sound" src="assets/sound/game_over.mp3" preload="auto"></audio>
+    <audio id="alert-sound" src="assets/sound/alert.mp3" preload="auto"></audio>
     <div id="loading" class="loading-screen">
       <img src="assets/image/game_logo.png" alt="Cheat or Solve?" class="loading-logo">
       <div class="loading-track"><span id="loading-fill"></span></div>
@@ -47,7 +51,7 @@
           <img id="book-icon" src="assets/image/bookImg.png" alt="책">
           <span id="book-count">0</span>
         </div>
-        <div id="book-meter" class="book-meter" role="progressbar" aria-label="보유한 책" aria-valuemin="0" aria-valuemax="72" aria-valuenow="0"><i></i><i></i><i></i></div>
+        <div id="book-meter" class="book-meter" role="progressbar" aria-label="보유한 책" aria-valuemin="0" aria-valuemax="60" aria-valuenow="0"><i></i><i></i><i></i></div>
       </div>
       <div id="stage-progress" class="stage-progress" aria-label="1구간 / 총 3구간">
         <span class="stage-dot current">1</span><i></i><span class="stage-dot">2</span><i></i><span class="stage-dot">3</span><i></i>
@@ -66,6 +70,8 @@
     <div id="pickup-feedback" class="pickup-feedback" aria-live="polite"></div>
     <div id="damage-feedback" class="damage-feedback" aria-live="polite"></div>
     <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
+    <div id="detection-notice" class="detection-notice" hidden role="status"><strong>AI 감지!</strong><span id="detection-detail"></span></div>
+    <div id="ending-notice" class="ending-notice" hidden role="status"></div>
 
     <div id="modal-layer" class="modal-layer" hidden>
       <section id="question-panel" class="question-panel" hidden role="dialog" aria-modal="true" aria-labelledby="question-heading">
@@ -92,8 +98,17 @@
     <div id="climb-controls" class="climb-controls" hidden>
       <div class="height-display"><span id="height-value">0.0</span><small>m</small></div>
     </div>
+    <div id="game-over-iris" class="game-over-iris" hidden aria-hidden="true">
+      <svg width="100%" height="100%" focusable="false" aria-hidden="true">
+        <defs><mask id="game-over-iris-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+          <rect width="100%" height="100%" fill="white"/>
+          <circle id="game-over-iris-opening" cx="50%" cy="50%" r="0" fill="black"/>
+        </mask></defs>
+        <rect width="100%" height="100%" fill="#05060a" mask="url(#game-over-iris-mask)"/>
+      </svg>
+    </div>
     <section id="result" class="result-screen" hidden aria-label="게임 결과">
-      <div class="result-content"><span id="result-mark" class="result-mark" aria-hidden="true">⚑</span><h1 id="result-title">최종 높이</h1><div class="result-height"><span id="result-height">0.0</span><small>m</small></div><div class="result-stats"><span>직접 해결 <b id="solved-count">0 / 5</b></span><span>사용한 책 <b id="used-count">0권</b></span></div></div>
+      <div class="result-content"><span id="result-mark" class="result-mark" aria-hidden="true">⚑</span><h1 id="result-title">최종 높이</h1><p id="result-reason" class="result-reason"></p><div class="result-height"><span id="result-height">0.0</span><small>m</small></div><div class="result-stats"><span>직접 해결 <b id="solved-count">0 / 5</b></span><span>사용한 책 <b id="used-count">0권</b></span><span>감지기로 잃은 책 <b id="lost-count">0권</b></span></div></div>
       <div class="result-actions"><button id="play-again-button" class="primary-button">다시 도전하기</button><button id="result-home-button" class="secondary-button">메뉴로</button></div>
     </section>
     <div id="live-status" class="sr-only" role="status" aria-live="polite"></div>

@@ -9,6 +9,15 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/course.js'), 'ut
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/questions.js'), 'utf8'), context);
 const quiz = context.window.Quiz;
 
+test('each stage places at most 20 books and the 60-book staircase reaches the original summit', () => {
+  const course=context.window.Course;
+  assert.equal(course.booksPerLevel,20);
+  for(const level of course.gatePickups)assert.equal(level.reduce((sum,pickups)=>sum+pickups.length,0),20);
+  assert.equal(course.requiredBooks,60);
+  assert.ok(Math.abs(course.requiredBooks*course.stepHeight-7.2)<1e-9);
+  assert.ok(Math.abs(course.requiredBooks*course.stepDepth-17.4)<1e-9);
+});
+
 test('each run has exactly five questions across levels of two, two, and one', () => {
   for (let i = 0; i < 300; i++) {
     const run = quiz.createRun();
