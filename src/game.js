@@ -163,7 +163,7 @@
       this.segmentBooks++;this.levelBooks[this.stage]++;this.changeBooks(1);
       this.world.absorbPickup(row);
       this.duckMusic(.4);this.tone(700+Math.min(this.segmentBooks,20)*25,.085,.16);
-      $('pickup-feedback').textContent='+1';$('pickup-feedback').style.color='#fffdf0';$('pickup-feedback').classList.remove('show');void $('pickup-feedback').offsetWidth;$('pickup-feedback').classList.add('show');
+      $('pickup-feedback').textContent='+1';$('pickup-feedback').classList.remove('show');void $('pickup-feedback').offsetWidth;$('pickup-feedback').classList.add('show');
     }
     removeBooks(amount){
       const lost=Math.min(this.books,amount);let remaining=lost;
@@ -213,10 +213,14 @@
       $('question-frame').src='assets/image/'+q.frame;$('correct-badge').src='assets/image/'+q.badge;$('correct-badge').hidden=true;
       $('equation').innerHTML=q.displayExpression+' = <span>?</span>';$('answer-status').textContent='';
       $('answer-options').replaceChildren(...q.options.map(value=>{const b=document.createElement('button');b.className='answer-button';if(String(value).length>3)b.classList.add('long-answer');b.textContent=value;b.dataset.answer=value;b.setAttribute('aria-label',`${value} 선택`);return b;}));
-      $('ai-action').hidden=false;$('ai-button').disabled=false;$('ai-button').innerHTML='<span class="ai-sparkle" aria-hidden="true">✦</span>AI로 넘기기';
+      $('ai-action').classList.remove('leaving');$('ai-action').hidden=false;$('ai-button').disabled=false;$('ai-button').innerHTML='<span class="ai-sparkle" aria-hidden="true">✦</span>AI로 넘기기';
       $('modal-layer').hidden=false;$('question-panel').hidden=false;$('pause-panel').hidden=true;
-      this.pop($('question-panel'));
       $('banner').hidden=true;this.tone(523,.13);$('answer-options').firstChild.focus({preventScroll:true});this.announce(`${this.stage+1}레벨 ${this.questionIndex+1}번째 문제. ${q.spokenExpression}.`);
+    }
+    hideAIAction(){
+      if(this.motionReduced){$('ai-action').hidden=true;return;}
+      $('ai-action').classList.add('leaving');
+      this.after(.3,()=>{$('ai-action').hidden=true;});
     }
     answer(value,ai=false){
       if(this.state!=='question')return;const q=this.currentQuestion,pendingLoss=ai?this.segmentBooks:0;
@@ -230,9 +234,9 @@
       $('ai-button').disabled=true;
       if(ai){
         this.gateRewards[COURSE.checkpointIndex(this.stage,this.questionIndex)]=0;this.aiUses++;this.pendingAI=true;
-        $('ai-button').textContent='AI가 해결하는 중';this.after(.65,()=>{$('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='';$('ai-action').hidden=true;this.tone(440,.12);});
+        $('ai-button').textContent='AI가 해결하는 중';this.after(.65,()=>{$('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='';this.hideAIAction();this.tone(440,.12);});
       }else{
-        $('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='정답!';$('correct-badge').hidden=false;$('ai-action').hidden=true;
+        $('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='정답!';$('correct-badge').hidden=false;this.hideAIAction();
         const reward=this.segmentBooks;this.gateRewards[COURSE.checkpointIndex(this.stage,this.questionIndex)]=reward;this.world.burst(this.world.player.position.clone().add(new AFRAME.THREE.Vector3(0,1.5,.3)),'#95f552',24);
         this.tone(659,.13);this.after(.13,()=>this.tone(784,.13));this.after(.26,()=>this.tone(1047,.2));this.announce(`정답. 이 구간에서 모은 책 ${reward}권을 지켰습니다.`);
       }
@@ -276,7 +280,7 @@
     resume(){
       if(this.state!=='paused')return;this.unlockAudio();this.state=this.previousState;this.syncMusic();$('pause-panel').hidden=true;
       $('swipe-tutorial').classList.remove('is-paused');
-      if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.world.studyLeaving){$('question-panel').hidden=false;this.pop($('question-panel'));}
+      if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.world.studyLeaving){$('question-panel').hidden=false;}
       else $('modal-layer').hidden=true;
       this.previousFocus?.focus({preventScroll:true});
     }
@@ -385,7 +389,7 @@
     }
     startResultCounters(entries){
       this.clearResultCounters();
-      let start=.6;
+      let start=.85;
       for(const entry of entries){
         const el=entry.el;el.textContent=entry.format(this.motionReduced?entry.target:0);
         entry.start=start;entry.done=false;

@@ -49,7 +49,7 @@
       m.receiveShadow=true; return m;
     }
     buildSky() {
-      this.sky=this.mesh(new T.SphereGeometry(280,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{top:{value:new T.Color('#215ae8')},bottom:{value:new T.Color('#7dc6ff')}},vertexShader:'varying vec3 vP; void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 top;uniform vec3 bottom;varying vec3 vP;void main(){float h=clamp((normalize(vP).y+.12)*1.6,0.,1.);gl_FragColor=vec4(mix(bottom,top,pow(h,.7)),1.);}'}));
+      this.sky=this.mesh(new T.SphereGeometry(280,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{top:{value:new T.Color('#86b9e8')},bottom:{value:new T.Color('#d9effa')}},vertexShader:'varying vec3 vP; void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 top;uniform vec3 bottom;varying vec3 vP;void main(){float h=clamp((normalize(vP).y+.12)*1.6,0.,1.);gl_FragColor=vec4(mix(bottom,top,pow(h,.7)),1.);}'}));
       const cm=new T.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.13,depthWrite:false,fog:false});
       const sphere=new T.SphereGeometry(1,24,14);
       for(let i=0;i<Math.ceil((COURSE.climbStart+80)/17);i++){
@@ -61,11 +61,12 @@
     buildCity() {
       let seed=231;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
       const buildings=[],windows=[],ledges=[];
+      const palette=['#78a8ed','#85cbb3','#b29cdd','#e99f91','#edc47e','#79bfc9','#d6a4cc','#d8b99a','#9bbb88','#ebc9ad'];
       const cityRows=Math.ceil((COURSE.climbStart+100)/11)+3;
       for(let side of [-1,1])for(let r=0;r<3;r++)for(let i=0;i<cityRows;i++){
         const w=3+rnd()*2.6,d=3.5+rnd()*3,h=10+rnd()*18;
         const x=side*(9+r*8+rnd()*3),z=20-i*11+rnd()*3,y=-17+h/2-r*2;
-        buildings.push({x,y,z,w,h,d,c:Math.floor(rnd()*4)});
+        buildings.push({x,y,z,w,h,d,c:Math.floor(rnd()*palette.length)});
         ledges.push({x,y:y+h/2+.12,z,w:w+.3,h:.24,d:d+.3,c:0});
         if(i%4===0)ledges.push({x,y:y+h/2+1.0,z,w:.25,h:2,d:.25,c:0});
         const cols=Math.max(2,Math.floor(w/.9)),floors=Math.floor(h/1.3);
@@ -75,7 +76,7 @@
           windows.push({x:x-side*(w/2+.016),y:y-h/2+f*1.3,z:z-d*.34+col*d*.68/(cols-1),w:.028,h:.82,d:d/(cols*1.9)});
         }
       }
-      const dummy=new T.Object3D(),geo=new T.BoxGeometry(1,1,1),palette=['#78a8ed','#6195df','#84b5f2','#5082d1'];
+      const dummy=new T.Object3D(),geo=new T.BoxGeometry(1,1,1);
       const inst=new T.InstancedMesh(geo,mat('#ffffff',{roughness:.9}),buildings.length);
       buildings.forEach((b,i)=>{dummy.position.set(b.x,b.y,b.z);dummy.scale.set(b.w,b.h,b.d);dummy.updateMatrix();inst.setMatrixAt(i,dummy.matrix);inst.setColorAt(i,new T.Color(palette[b.c]));});this.root.add(inst);
       for(const [items,color] of [[windows,'#afd5ff'],[ledges,'#6193dd']]){

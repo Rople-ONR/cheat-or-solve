@@ -12,6 +12,19 @@
 @media(max-height:650px){.menu-heading{top:3vh;width:min(77vw,400px)}.menu-kicker{font-size:16px}.menu-bottom{bottom:5vh}.primary-button{min-height:57px;font-size:26px}.question-panel{width:min(79vw,345px);margin-top:0}.question-card{margin-bottom:90px}.question-card h1{font-size:28px}.equation{font-size:38px}.answer-button{min-height:51px;font-size:31px}.ai-action{top:calc(100% - 55px)}.ai-button{height:53px;font-size:23px}.stage-progress{top:86px}.correct-badge{width:76px;height:76px;top:-35px}.climb-controls{bottom:23px}}
 @media(prefers-reduced-motion:reduce){.game-logo,.loading-logo,.button-shine{animation:none}button{transition:none}.popup,.question-panel,.dialog-card,.banner,.result-screen,.result-content,.result-actions,.climb-controls{animation-duration:.01ms!important}}
 .modal-layer{pointer-events:none}.question-panel,.dialog-card{pointer-events:auto}
+.question-panel {animation:question-slide-in .45s cubic-bezier(.2,.75,.3,1) both}
+.ai-action.leaving {pointer-events:none;animation:ai-slide-out .3s ease-in both}
+@keyframes question-slide-in {
+  from {opacity:0;transform:translateY(70px)}
+  to {opacity:1;transform:translateY(0)}
+}
+@keyframes ai-slide-out {
+  from {opacity:1;transform:translateY(0)}
+  to {opacity:0;transform:translateY(65px)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .question-panel,.ai-action.leaving {animation:none}
+}
 
 .question-progress{position:absolute;right:8.4%;top:8%;color:#fff;font-size:16px;line-height:1;border-radius:8px;background:#00000016;padding:5px 6px;letter-spacing:.02em}
 @media(max-height:650px){.question-progress{font-size:13px;padding:4px;right:7.5%;top:8%}.question-card h1{font-size:25px}}
@@ -61,6 +74,22 @@
 }
 .result-fireworks {position:absolute;inset:0;z-index:0;width:100%;height:100%;pointer-events:none}
 .result-content {margin:0;text-shadow:none}
+/* Stagger individual components without moving the layout or blocking input. */
+@keyframes result-item-in {
+  from {opacity:0;translate:0 12px;scale:.97}
+  to {opacity:1;translate:0 0;scale:1}
+}
+.result-mark,.result-content h1,.result-summary-card,.result-reason,.result-actions>button {
+  animation:result-item-in .45s cubic-bezier(.2,.7,.3,1) var(--result-item-delay,0s) backwards;
+}
+.result-mark {--result-item-delay:.08s}
+.result-content h1 {--result-item-delay:.16s}
+.result-summary-card:nth-child(1) {--result-item-delay:.3s}
+.result-summary-card:nth-child(2) {--result-item-delay:.42s}
+.result-summary-card:nth-child(3) {--result-item-delay:.54s}
+.result-reason {--result-item-delay:.66s}
+.result-actions>button:nth-child(1) {--result-item-delay:.92s}
+.result-actions>button:nth-child(2) {--result-item-delay:1.02s}
 .result-mark {
   display:inline-flex;align-items:center;justify-content:center;
   width:48px;height:48px;margin-bottom:12px;border:1px solid #ffe09a33;
@@ -97,7 +126,8 @@
 }
 /* Reserve the editable message's exact height while the numbers count up. */
 .ending-message:not(.revealed)::before {content:attr(data-message);visibility:hidden}
-.ending-message.revealed {opacity:1;animation:fade-in .65s ease-out both}
+.ending-message.revealed {opacity:1;animation:result-item-in .55s ease-out backwards}
+.detection-result .ending-message.revealed {animation-delay:.76s}
 .result-actions {
   display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:stretch;gap:12px;
   width:min(100%,408px);margin:26px auto 0;pointer-events:auto;
@@ -146,6 +176,6 @@
 }
 @media(prefers-reduced-motion:reduce) {
   .result-fireworks {display:none}
-  .result-panel,.ending-message.revealed {animation:none}
+  .result-panel,.result-mark,.result-content h1,.result-summary-card,.result-reason,.result-screen .ending-message.revealed,.result-actions>button {animation:none}
   .result-summary-value {transition:none}
 }
