@@ -72,7 +72,7 @@ async function run(){
     if(game.state==='running'&&!game.gatePassing){const next=world.rows.find(r=>r.stage===game.stage&&r.gate===game.questionIndex&&!r.collected&&!r.missed);if(next)world.targetX=next.mesh.position.x;}
     tick(.05);simulated+=.05;
   }
-  check(game.state==='result'&&game.used===60&&game.books===0,'complete 5-question run can collect all 60 books and reach the summit');
+  check(game.state==='result'&&game.used===50&&game.books===10,'complete 5-question run keeps ten spare books after reaching the summit');
   check(world.levelGates.every(g=>g.userData.opened&&g.userData.leaves.every(({leaf})=>Math.abs(leaf.rotation.y)>1.4)),'all three school gates open after completing their levels');
   check(!doc.getElementById('result').classList.contains('game-over'),'success result rendered');
   check(Math.abs(world.player.position.z+win.Course.climbStart+26)<.001,'player arrives before success result');
@@ -93,7 +93,7 @@ async function run(){
     check(boxes.every(r=>r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height),`all result content fits inside ${width}×${height}`);
   }
   frame.style.width='100%';frame.style.height='100%';
-  fresh(win.Course.requiredBooks);game.startClimbing();tick(9.5);check(game.state==='result','60 stairs and arrival complete within 9.5 seconds');
+  fresh(win.Course.requiredBooks);game.startClimbing();tick(9.5);check(game.state==='result','50 stairs and arrival complete within 9.5 seconds');
   fresh();check(world.levelGates.every(g=>!g.userData.opened&&g.userData.leaves.every(({leaf})=>leaf.rotation.y===0)),'restart closes all school gates');
   const payload={passed:results.length,results};status.textContent=results.length+' browser checks passed';
   fetch('/__test-report',{method:'POST',body:JSON.stringify(payload)}).catch(()=>{});

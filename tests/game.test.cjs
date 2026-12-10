@@ -243,7 +243,7 @@ test('stair failure waits for the actual fall to play game-over audio; success s
 
 test('summit arrival replaces background music with game_win once and reset clears it',()=>{
   const {game,world,element}=setup(),win=element('game-win-sound'),music=element('background-music');
-  game.sound=true;game.musicStarted=true;game.state='climbing';game.used=60;music.paused=false;
+  game.sound=true;game.musicStarted=true;game.state='climbing';game.used=50;music.paused=false;
   world.finish=()=>{};game.finish();
   assert.equal(music.paused,true);assert.equal(win.playCount,1);assert.equal(win.currentTime,0);
   game.playGameWin();game.syncMusic();game.playGameOver();assert.equal(win.playCount,1);assert.equal(game.gameOverPlayed,false);
@@ -260,6 +260,23 @@ test('victory clip respects mute and resumes at its current position after tab h
   context.document.hidden=false;game.syncMusic();assert.equal(win.paused,false);assert.equal(win.currentTime,.4);
   game.sound=false;game.syncMusic();assert.equal(win.paused,true);
 });
+
+for(const [books,aiUses,expected,steps,left] of [[49,0,false,49,0],[50,0,true,50,0],[60,0,true,50,10],[50,1,false,50,0],[60,2,false,50,10]]){
+  test(`${books} books with ${aiUses} AI uses: clear=${expected}, ${steps} stairs`,()=>{
+    const {game,world,element,context}=setup();let outcome=null,placed=0;
+    game.state='climbing';game.books=books;game.aiUses=aiUses;game.levelBooks=[books,0,0];
+    world.addStep=(index,complete)=>{assert.equal(index,placed++);complete();};
+    world.finish=success=>{outcome=success;};
+    for(let i=0;i<65&&game.state==='climbing';i++)game.climb();
+    assert.equal(outcome,expected);assert.equal(game.used,steps);assert.equal(placed,steps);assert.equal(game.books,left);
+    assert.equal(game.gameWinPlayed,expected);
+    if(expected)assert.ok(Math.abs(game.used*context.window.Course.stepHeight-7.2)<1e-9);
+    if(aiUses>0){
+      assert.ok(game.failureReason.includes('AI를 사용하지 않고'));
+      game.showResult(false);assert.ok(element('result-reason').textContent.includes('AI를 사용하지 않고'));
+    }
+  });
+}
 
 test('school gate opens only after the last question in a stage', () => {
   const {game, world} = setup();
@@ -388,7 +405,7 @@ test('ending selection passes actual statistics to editable messages and preserv
   const {game,element,context}=setup();let selection;
   context.window.Endings={get(key,values){selection={key,values};return {title:'내 엔딩',message:'내가 수정한 마지막 문구'};}};
   game.failureKind='detected';game.failureReason='AI 감지로 책 0권';game.used=4;game.booksLost=8;game.showResult(false);
-  assert.equal(selection.key,'detected');assert.equal(selection.values.height,'0.5');assert.equal(selection.values.booksLost,8);
+  assert.equal(selection.key,'detected');assert.equal(selection.values.height,'0.6');assert.equal(selection.values.booksLost,8);
   assert.equal(element('result-title').textContent,'내 엔딩');assert.equal(element('ending-message').textContent,'내가 수정한 마지막 문구');
   assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
 });
@@ -449,7 +466,7 @@ test('reduced motion shows final values immediately and restart cancels pending 
 test('stair failure shows collected versus required books and only success says summit reached',()=>{
   const {game,element}=setup();game.used=28;game.solved=[true,true,false,true,false];game.failureKind='insufficientBooks';game.showResult(false);
   assert.equal(element('result-title').textContent,'GAME OVER');
-  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['AI로 넘긴 문제','0개'],['모은 책 / 필요 책','28/60권'],['늘어난 스캐너','0개']]);
+  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['AI로 넘긴 문제','0개'],['모은 책 / 필요 책','28/50권'],['늘어난 스캐너','0개']]);
   assert.ok(element('ending-message').textContent.includes('79.4%'));
   game.used=60;game.solved=[true,true,true,true,true];game.showResult(true);assert.equal(element('result-title').textContent,'정상 도달!');
   assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['직접 푼 문제','5/5개'],['쌓은 책','60권']]);

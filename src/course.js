@@ -3,7 +3,7 @@
   const gatesPerLevel=Object.freeze([2,2,1]);
   const lanes=Object.freeze([-1.7,0,1.7]);
   const gateStops=Object.freeze([Object.freeze([55,111]),Object.freeze([55,111]),Object.freeze([111])]);
-  const booksPerLevel=20,requiredBooks=booksPerLevel*gateStops.length;
+  const booksPerLevel=20,requiredBooks=50;
   const gatePickups=Object.freeze(gateStops.map(stops=>Object.freeze(stops.map((stop,index)=>{
     const start=(index?stops[index-1]:0)+6,end=stop-4.5,count=booksPerLevel/stops.length;
     return Object.freeze(Array.from({length:count},(_,i)=>start+(end-start)*(i+.5)/count));

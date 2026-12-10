@@ -309,11 +309,12 @@
     }
     finish(){
       if(this.state!=='climbing')return;this.state='ending';$('climb-controls').hidden=true;$('pause-button').disabled=true;
-      const success=this.used>=COURSE.requiredBooks;
+      const aiDisqualified=this.aiUses>0&&this.used>=COURSE.requiredBooks;
+      const success=this.aiUses===0&&this.used>=COURSE.requiredBooks;
       if(success)this.playGameWin();
       if(!success)this.failureKind='insufficientBooks';
-      if(!success)this.failureReason=`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
-      $('ending-notice').textContent=success?'정상 도달!':'책이 부족해요!';$('ending-notice').hidden=false;
+      if(!success)this.failureReason=aiDisqualified?'AI를 사용하지 않고 책 50권 이상을 모아야 클리어할 수 있습니다.':`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
+      $('ending-notice').textContent=success?'정상 도달!':aiDisqualified?'AI 미사용 조건을 충족하지 못했어요!':'책이 부족해요!';$('ending-notice').hidden=false;
       if(!success)[...$('book-meter').children].forEach((cell,i)=>{const offset=COURSE.checkpointIndex(i,0);if(this.solved.slice(offset,offset+QUIZ.questionsPerLevel[i]).includes(false))cell.classList.add('missing');});
       this.world.finish(success,this.used,()=>this.queueResult(success),(order,total)=>this.playStairBreak(order,total),()=>this.playGameOver());
     }
@@ -386,7 +387,8 @@
           this.clearResultCounters();
           this.revealEndingMessage();
         }else this.startResultCounters(counters);
-        const reason=failed?(ending.reason??failureReason):(ending.reason||'');
+        const aiDisqualified=failed&&!detected&&this.aiUses>0&&this.used>=COURSE.requiredBooks;
+        const reason=aiDisqualified?'AI를 사용하지 않고 책 50권 이상을 모아야 클리어할 수 있습니다.':failed?(ending.reason??failureReason):(ending.reason||'');
         $('result-reason').textContent=reason;$('result-reason').hidden=!reason;
         $('result-mark').style.color=failed?'#ff718a':'#ffe13f';
         $('play-again-button').focus({preventScroll:true});this.announce(`${ending.title}. ${summary}. ${reason}`);

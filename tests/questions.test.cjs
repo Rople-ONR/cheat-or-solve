@@ -11,14 +11,14 @@ const quiz = context.window.Quiz;
 
 test('reached multiplier matches the five markers placed along the book stairs',()=>{
   const course=context.window.Course;
-  for(const [books,multiplier] of [[0,0],[5,0],[6,1],[17,1],[18,2],[28,2],[30,3],[42,4],[54,5],[60,5]])assert.equal(course.multiplierForBooks(books),multiplier);
+  for(const [books,multiplier] of [[0,0],[4,0],[5,1],[14,1],[15,2],[24,2],[25,3],[35,4],[45,5],[50,5],[60,5]])assert.equal(course.multiplierForBooks(books),multiplier);
 });
 
-test('each stage places at most 20 books and the 60-book staircase reaches the original summit', () => {
+test('each stage keeps 20 books available and 50 stairs reach the original summit', () => {
   const course=context.window.Course;
   assert.equal(course.booksPerLevel,20);
   for(const level of course.gatePickups)assert.equal(level.reduce((sum,pickups)=>sum+pickups.length,0),20);
-  assert.equal(course.requiredBooks,60);
+  assert.equal(course.requiredBooks,50);
   assert.ok(Math.abs(course.requiredBooks*course.stepHeight-7.2)<1e-9);
   assert.ok(Math.abs(course.requiredBooks*course.stepDepth-17.4)<1e-9);
 });
