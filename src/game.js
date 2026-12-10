@@ -29,7 +29,6 @@
       document.addEventListener('runner-ready',()=>this.ready());
       document.addEventListener('detector-ready',()=>this.ready());
       document.addEventListener('book-ready',()=>this.ready());
-      document.addEventListener('endings-ready',()=>this.ready());
       document.addEventListener('runner-error',()=>this.loadError());
       const asset=$('runner-asset');asset.addEventListener('progress',e=>{if(e.detail?.total)$('loading-fill').style.width=(20+e.detail.loaded/e.detail.total*65)+'%';});
       this.loadTimeout=setTimeout(()=>{if(this.state==='loading')this.loadError();},45000);
@@ -39,7 +38,7 @@
     connect(){this.world=window.runnerWorld;$('loading-fill').style.width='85%';if(this.world.modelReady)this.ready();}
     get currentQuestion(){return this.questionSets[this.stage]?.[this.questionIndex];}
     ready(){
-      if(!this.world||!this.world.modelReady||!this.world.bookModelReady||!this.world.hazards.modelReady||(window.Endings&&!window.Endings.ready)||this.state!=='loading')return;
+      if(!this.world||!this.world.modelReady||!this.world.bookModelReady||!this.world.hazards.modelReady||this.state!=='loading')return;
       clearTimeout(this.loadTimeout);$('loading-fill').style.width='100%';
       this.state='menu';$('menu').hidden=false;
       $('loading').animate([{opacity:1},{opacity:0}],{duration:this.motionReduced?0:350,fill:'forwards'}).finished.then(()=>$('loading').hidden=true);

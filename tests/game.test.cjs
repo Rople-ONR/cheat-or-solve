@@ -401,7 +401,17 @@ test('book-destroy MP3 starts at the fade, respects mute and is stopped on resta
   game.reset();assert.equal(sound.paused,true);assert.equal(sound.currentTime,0);assert.equal(game.bookDestroyActive,false);
 });
 
-test('ending selection passes actual statistics to editable messages and preserves failure details', () => {
+test('all game-over screens display the fixed footer from the built-in ending catalog',()=>{
+  const {game,element,context}=setup();
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/endings.js'),'utf8'),context);
+  const footer=context.window.Endings.get('detected').message;
+  for(const [kind,used,aiUses] of [['detected',0,2],['insufficientBooks',28,0],['insufficientBooks',50,1]]){
+    game.failureKind=kind;game.used=used;game.aiUses=aiUses;game.showResult(false);
+    assert.equal(element('ending-message').textContent,footer);assert.equal(game.endingMessage,footer);
+  }
+});
+
+test('ending selection passes actual statistics to the catalog and preserves failure details', () => {
   const {game,element,context}=setup();let selection;
   context.window.Endings={get(key,values){selection={key,values};return {title:'내 엔딩',message:'내가 수정한 마지막 문구'};}};
   game.failureKind='detected';game.failureReason='AI 감지로 책 0권';game.used=4;game.booksLost=8;game.showResult(false);
