@@ -87,14 +87,19 @@
     buildTrack() {
       const length=COURSE.climbStart+9,center=(8-COURSE.climbStart-1)/2;
       this.box(6,.4,length,'#fff8ea',0,-.21,center);
-      const rail=mat('#ffdb35',{roughness:.42});
-      for(let side of [-1,1]){
-        this.box(.16,.23,length,rail,side*3.02,.04,center,true);
-        this.box(.26,.7,length,'#6e93ed',side*3.02,-.49,center);
+      for(let stage=0;stage<COURSE.levels;stage++){
+        const start=stage===0?-8:stage*COURSE.levelLength;
+        const end=stage===COURSE.levels-1?COURSE.climbStart+1:(stage+1)*COURSE.levelLength;
+        const rail=mat(COURSE.levelColors[stage],{roughness:.42});
+        const wall=mat(new T.Color(COURSE.levelColors[stage]).multiplyScalar(.72));
+        for(const side of [-1,1]){
+          this.box(.16,.23,end-start,rail,side*3.02,.04,-(start+end)/2,true);
+          this.box(.26,.7,end-start,wall,side*3.02,-.49,-(start+end)/2);
+        }
       }
       this.checkpoints=[];
       for(let stage=0;stage<COURSE.levels;stage++)for(let gate=0;gate<COURSE.gatesPerLevel[stage];gate++){
-        const z=-(COURSE.gateStops[stage][gate]+COURSE.gateOffset+stage*COURSE.levelLength), color=['#8c57ff','#52d037','#ffb827'][stage];
+        const z=-(COURSE.gateStops[stage][gate]+COURSE.gateOffset+stage*COURSE.levelLength), color=COURSE.levelColors[stage];
         const g=new T.Group();g.position.set(0,0,z);this.root.add(g);
         const arrow=new T.Group(),shape=new T.Shape();
         shape.moveTo(-.13,.7);shape.lineTo(.13,.7);shape.lineTo(.13,.26);shape.lineTo(.36,.26);shape.lineTo(0,-.13);shape.lineTo(-.36,.26);shape.lineTo(-.13,.26);shape.closePath();
@@ -115,7 +120,7 @@
     buildLevelGates(){
       this.levelGates=[];
       const stone=mat('#fff0d7'),brick=mat('#d5a38a'),iron=mat('#263954',{metalness:.45,roughness:.4}),gold=mat('#ffd35a');
-      const colors=['#7460cc','#3e9879','#c58b39'];
+      const colors=COURSE.levelColors;
       for(let stage=0;stage<COURSE.levels;stage++){
         const gate=new T.Group(),color=mat(colors[stage]);
         gate.name=`School gate - Level ${stage+1}`;
@@ -443,7 +448,7 @@
       }
     }
     move(dt,distance,moving) {
-      this.targetX=COURSE.lanes[COURSE.laneIndexForX(this.targetX)];
+      this.targetX=clamp(this.targetX,-COURSE.lateralLimit,COURSE.lateralLimit);
       this.distance=distance;this.x+=(this.targetX-this.x)*(1-Math.exp(-dt*13));
       if(Math.abs(this.targetX-this.x)<.01)this.x=this.targetX;
       this.player.position.set(this.x,0,-distance);
@@ -460,8 +465,12 @@
       this.action?.setEffectiveTimeScale(2);
       this.tween(.11,t=>{p.lerpVectors(from,to,t);p.y+=Math.sin(t*Math.PI)*.12;this.blob.position.set(p.x,p.y+.01,p.z);},()=>{complete();});
     }
-    finish(success,used,complete,onBreak=()=>{}) {
-      if(!success){this.collapseStairs(complete,onBreak);return;}
+    finish(success,used,complete,onBreak=()=>{},onFall=()=>{}) {
+      if(!success){
+        this.animateCharacter('Walking',false);
+        this.tween(1,()=>{},()=>this.collapseStairs(complete,onBreak,onFall),false);
+        return;
+      }
       this.mode='arrival';this.animateCharacter('Running',true);
       const start=this.camera.position.clone(),p=this.player.position.clone(),end=new T.Vector3(0,7.2,-COURSE.climbStart-26);
       this.tween(1.25,t=>{
@@ -471,19 +480,21 @@
       },()=>{this.animateCharacter('Walking',false);this.mode='result';complete();},false);
       for(let i=0;i<5;i++)this.tween(.15+i*.18,()=>{},()=>this.burst(new T.Vector3((Math.random()-.5)*5,9,-COURSE.climbStart-24),'#ffe34f',22));
     }
-    detectorDefeat(complete){
+    detectorDefeat(complete,onFall=()=>{}){
       this.mode='falling';this.animateCharacter('Head_Hold_in_Pain',true);this.modelEl.object3D.visible=true;this.blob.visible=false;
       const from=this.player.position.clone(),side=from.x<0?-1:1,edge=side*3.8;
       this.camera.position.set(from.x+side*5,from.y+6.5,from.z+8.5);
       this.camera.lookAt(from.x,from.y+.9,from.z);
+      let fallStarted=false;
       this.tween(1.6,t=>{
         const seconds=t*1.6,fall=Math.max(0,seconds-.4),across=clamp(seconds/.4,0,1);
+        if(fall>0&&!fallStarted){fallStarted=true;onFall();}
         this.player.position.set(from.x+(edge-from.x)*ease(across),from.y-6.6*fall*fall,from.z-seconds);
         this.player.rotation.z=side*Math.min(.85,seconds*.65);
         const p=this.player.position;this.camera.position.set(p.x+side*5,p.y+6.5,p.z+8.5);this.camera.lookAt(p.x,p.y+.9,p.z);
       },()=>{this.animateCharacter('Head_Hold_in_Pain',false);complete();},false);
     }
-    collapseStairs(complete,onBreak=()=>{}) {
+    collapseStairs(complete,onBreak=()=>{},onFall=()=>{}) {
       this.mode='falling';this.animateCharacter('Head_Hold_in_Pain',true);this.blob.visible=false;
       const from=this.player.position.clone();
       this.camera.position.set(from.x+4.6,from.y+6.5,from.z+7.4);
@@ -505,8 +516,10 @@
           book.scale.copy(scale).multiplyScalar(Math.max(0,1-seconds*1.65));book.visible=seconds<.7;
         });
       },()=>parts.forEach(({book})=>this.stairs.remove(book)),false);
+      let fallStarted=false;
       this.tween(duration,t=>{
         const seconds=Math.max(0,t*duration-.22);
+        if(seconds>0&&!fallStarted){fallStarted=true;onFall();}
         this.player.position.set(from.x+seconds*.3,from.y-7.8*seconds*seconds,from.z-Math.min(3,seconds*3));
         this.player.rotation.z=Math.min(.7,seconds*.4);
         const p=this.player.position;this.camera.position.set(p.x+4.6,p.y+6.5,p.z+7.4);this.camera.lookAt(p.x,p.y+.9,p.z);

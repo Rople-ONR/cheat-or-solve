@@ -37,7 +37,7 @@ function setup() {
     player: {position: {clone: () => ({add() {return this;}})}, rotation: {}},
     hazards: {isLive: () => true, evaporate() {}},
     beginBookLoss(amount, commit, complete,fade) {world.loss = {amount, commit, complete,fade};},
-    detectorDefeat(complete) {world.defeat = complete;},
+    detectorDefeat(complete,onFall) {world.defeat = complete;world.fall=onFall;},
     collect(row) {if (row.collected) return false; row.collected = true; return true;},
     absorbPickup(row){world.absorbed=row;},
     burst() {}, leaveStudy(stage, question, complete) {complete();},
@@ -53,49 +53,50 @@ function dispatch(target,type,properties={}){
   target.listeners[type]?.forEach(handler=>handler(event));
 }
 
-test('direction keys move one of three lanes per press and cannot pass either edge',()=>{
+test('held direction keys move continuously, stop on release and respect both edges',()=>{
   const {game,world,context}=setup(),win=context.window;
   game.state='finalrun';
-  dispatch(win,'keydown',{key:'ArrowRight'});assert.equal(world.targetX,1.7);
-  dispatch(win,'keydown',{key:'ArrowRight',repeat:true});game.update(.5);assert.equal(world.targetX,1.7);
-  dispatch(win,'keyup',{key:'ArrowRight'});dispatch(win,'keydown',{key:'ArrowRight'});assert.equal(world.targetX,1.7);
-  dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,0);
-  dispatch(win,'keydown',{key:'a',repeat:true});assert.equal(world.targetX,0);
-  dispatch(win,'keyup',{key:'a'});dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,-1.7);
-  dispatch(win,'keyup',{key:'a'});dispatch(win,'keydown',{key:'a'});assert.equal(world.targetX,-1.7);
+  dispatch(win,'keydown',{key:'ArrowRight'});assert.equal(world.targetX,0);
+  game.update(.1);assert.ok(Math.abs(world.targetX-.47)<1e-9);
+  dispatch(win,'keydown',{key:'ArrowRight',repeat:true});game.update(.1);assert.ok(Math.abs(world.targetX-.94)<1e-9);
+  dispatch(win,'keyup',{key:'ArrowRight'});const stopped=world.targetX;game.update(.2);assert.equal(world.targetX,stopped);
+  dispatch(win,'keydown',{key:'d'});game.update(1);assert.equal(world.targetX,2.45);dispatch(win,'keyup',{key:'d'});
+  dispatch(win,'keydown',{key:'a'});game.update(2);assert.equal(world.targetX,-2.45);dispatch(win,'keyup',{key:'a'});
+  dispatch(win,'keydown',{key:'a'});dispatch(win,'keydown',{key:'d'});game.update(.1);assert.equal(world.targetX,-2.45);dispatch(win,'keyup',{key:'a'});dispatch(win,'keyup',{key:'d'});
   for(const state of ['paused','question','detecting','ending','result','menu','climbing']){
-    game.state=state;dispatch(win,'keyup',{key:'d'});dispatch(win,'keydown',{key:'d'});assert.equal(world.targetX,-1.7);
+    game.state=state;dispatch(win,'keyup',{key:'d'});dispatch(win,'keydown',{key:'d'});game.update(.01);assert.equal(world.targetX,-2.45);
   }
 });
 
-test('each horizontal swipe changes one lane, ignoring jitter, vertical drags and other fingers',()=>{
+test('one drag moves freely in both directions and ignores other fingers',()=>{
   const {game,world,element,context}=setup(),win=context.window;
   const touch={pointerType:'touch',pointerId:1,clientX:300,clientY:250};
   dispatch(element('game'),'pointerdown',touch);
-  dispatch(win,'pointermove',{...touch,clientX:310});assert.equal(world.targetX,0);
-  dispatch(win,'pointermove',{...touch,clientX:380,clientY:400});assert.equal(world.targetX,0);
+  dispatch(win,'pointermove',{...touch,clientY:400});assert.equal(world.targetX,0);
   dispatch(win,'pointermove',{...touch,pointerId:2,clientX:400});assert.equal(world.targetX,0);
-  dispatch(win,'pointermove',{...touch,clientX:400});assert.equal(world.targetX,1.7);
-  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,1.7,'a long gesture cannot move a second time');
+  dispatch(win,'pointermove',{...touch,clientX:400});const first=world.targetX;assert.ok(first>0&&first<1.7);
+  dispatch(win,'pointermove',{...touch,clientX:450});assert.ok(world.targetX>first);
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.ok(world.targetX<0,'the same gesture can reverse without lifting');
+  dispatch(win,'pointermove',{...touch,clientX:-9999});assert.equal(world.targetX,-2.45);
   dispatch(win,'pointerup',touch);assert.equal(game.drag,null);
-  dispatch(element('game'),'pointerdown',touch);dispatch(win,'pointermove',{...touch,clientX:200});assert.equal(world.targetX,0);
+  world.targetX=0;dispatch(element('game'),'pointerdown',touch);dispatch(win,'pointermove',{...touch,clientX:200});assert.ok(world.targetX<0);const held=world.targetX;
   dispatch(win,'pointercancel',touch);assert.equal(game.drag,null);
-  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,0);
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,held);
   dispatch(element('game'),'pointerdown',touch);game.pause();game.resume();
-  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,0,'a gesture cannot survive pause and resume');
+  dispatch(win,'pointermove',{...touch,clientX:0});assert.equal(world.targetX,held,'a gesture cannot survive pause and resume');
 });
 
-test('mouse clicks select exact lanes within the game bounds and drags do not also click',()=>{
+test('mouse clicks select continuous positions and releasing a drag does not jump',()=>{
   const {world,element,context}=setup(),win=context.window;
   element('game').getBoundingClientRect=()=>({left:200,width:600,height:700});
   const mouse={pointerType:'mouse',pointerId:1,button:0,clientY:300};
-  for(const [x,lane] of [[205,-1.7],[500,0],[790,1.7]]){
+  for(const [x,lane] of [[200,-2.45],[500,0],[650,1.225],[800,2.45],[9999,2.45]]){
     dispatch(element('game'),'pointerdown',{...mouse,clientX:x});
     dispatch(win,'pointerup',{...mouse,clientX:x});assert.equal(world.targetX,lane);
   }
   world.targetX=0;dispatch(element('game'),'pointerdown',{...mouse,clientX:500});
   dispatch(win,'pointermove',{...mouse,clientX:300});dispatch(win,'pointerup',{...mouse,clientX:790});
-  assert.equal(world.targetX,-1.7,'swipe release cannot select a different lane');
+  assert.ok(Math.abs(world.targetX-(-200/600*4.9))<1e-9,'drag release keeps the freely chosen position');
 });
 
 for (const [books, lost, remaining] of [[10,5,5], [5,3,2], [3,2,1], [2,1,1], [1,1,0], [0,0,0], [217,109,108]]) {
@@ -129,9 +130,12 @@ for (const [books, lost, remaining] of [[10,5,5], [5,3,2], [3,2,1], [2,1,1], [1,
   });
 }
 
-test('starting runs immediately while showing the swipe gesture for three seconds',()=>{
+test('READY then GO appear before running and the three-second swipe tutorial',()=>{
   const {game,world,element}=setup();world.modelReady=true;world.startCamera=complete=>complete();
-  game.start();assert.equal(game.state,'running');assert.equal(element('swipe-tutorial').hidden,false);
+  game.start();assert.equal(game.state,'ready');assert.equal(element('banner').textContent,'READY');
+  game.update(.89);assert.equal(game.distance,0);assert.equal(element('swipe-tutorial').hidden,true);
+  game.update(.02);assert.equal(element('banner').textContent,'GO!');assert.equal(game.state,'ready');
+  game.update(.65);assert.equal(game.state,'running');assert.equal(element('swipe-tutorial').hidden,false);
   assert.equal(element('live-status').textContent,'좌우로 스와이프');
   game.update(2.99);assert.equal(element('swipe-tutorial').hidden,false);assert.ok(game.distance>0);
   game.update(.02);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'running');
@@ -139,10 +143,10 @@ test('starting runs immediately while showing the swipe gesture for three second
 
 test('tutorial timer pauses, restarts for a new game and is cleared when returning home',()=>{
   const {game,world,element}=setup();world.modelReady=true;world.startCamera=complete=>complete();
-  game.start();game.update(1.2);game.pause();const clock=game.clock;game.update(10);assert.equal(game.clock,clock);
+  game.start();game.update(1.56);game.update(1.2);game.pause();const clock=game.clock;game.update(10);assert.equal(game.clock,clock);
   game.resume();game.update(1.79);assert.equal(element('swipe-tutorial').hidden,false);
   game.update(.02);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'running');
-  game.start();game.update(1.5);assert.equal(element('swipe-tutorial').hidden,false);assert.equal(game.state,'running');
+  game.start();game.update(1.56);assert.equal(element('swipe-tutorial').hidden,false);assert.equal(game.state,'running');
   game.home();game.update(4);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'menu');
 });
 
@@ -204,9 +208,11 @@ test('restart clears detection, failures and all loss counters', () => {
 });
 
 test('game over plays the MP3 once and stops the background music', () => {
-  const {game, element} = setup(), sound=element('game-over-sound'), music=element('background-music');
+  const {game, world, element} = setup(), sound=element('game-over-sound'), music=element('background-music');
   game.sound=true;game.musicStarted=true;music.paused=false;
   game.failDetection();
+  assert.equal(sound.playCount,0,'no game-over sound before the player starts falling');
+  world.fall();
   assert.equal(sound.playCount,1);assert.equal(sound.currentTime,0);assert.equal(music.paused,true);
   game.playGameOver();game.showResult(false);game.syncMusic();
   assert.equal(sound.playCount,1,'result and visibility updates must not restart the effect');
@@ -224,9 +230,12 @@ test('game-over MP3 respects mute and pauses when the tab is hidden', () => {
   sound.ended=true;sound.paused=true;game.syncMusic();assert.equal(sound.playCount,2,'completed effect must not replay');
 });
 
-test('stair failure plays game-over audio; successful result does not', () => {
+test('stair failure waits for the actual fall to play game-over audio; success stays silent', () => {
   const failure=setup();failure.game.sound=true;failure.game.musicStarted=true;failure.game.state='climbing';
-  failure.world.finish=()=>{};failure.game.finish();assert.equal(failure.element('game-over-sound').playCount,1);
+  let onFall;failure.world.finish=(success,used,complete,onBreak,fall)=>{onFall=fall;};
+  failure.game.finish();assert.equal(failure.element('game-over-sound').playCount,0);
+  onFall();assert.equal(failure.element('game-over-sound').playCount,1);
+  onFall();assert.equal(failure.element('game-over-sound').playCount,1);
   const success=setup();success.game.sound=true;success.game.musicStarted=true;success.game.state='climbing';
   success.game.used=success.context.window.Course.requiredBooks;success.world.finish=()=>{};success.game.finish();
   assert.equal(success.element('game-over-sound').playCount,0);assert.equal(success.game.gameOverPlayed,false);
@@ -257,6 +266,20 @@ test('alert respects mute, pauses with the game and resets for a new run', () =>
   game.resume();assert.equal(alert.paused,false);assert.equal(alert.currentTime,.3);
   context.document.hidden=true;game.syncMusic();assert.equal(alert.paused,true);
   game.reset();assert.equal(alert.currentTime,0);assert.equal(alert.paused,true);assert.equal(game.alertActive,false);
+});
+
+test('scanner alert stops after one second and pause resumes only the remaining clip',()=>{
+  const {game,element,context}=setup(),alert=element('alert-sound'),timers=[];
+  context.setTimeout=(callback,delay)=>{const timer={callback,delay};timers.push(timer);return timer;};
+  context.clearTimeout=timer=>{if(timer)timer.cancelled=true;};
+  game.sound=true;game.musicStarted=true;game.playAlert();assert.equal(timers.at(-1).delay,1000);
+  const first=timers.at(-1);game.pause();assert.equal(first.cancelled,true);
+  alert.currentTime=.4;game.resume();assert.equal(timers.at(-1).delay,600);
+  timers.at(-1).callback();assert.equal(alert.paused,true);assert.equal(game.alertActive,false);
+  const count=alert.playCount;game.syncMusic();assert.equal(alert.playCount,count,'expired alarm cannot restart');
+  game.playAlert();const previous=timers.at(-1);game.playAlert();assert.equal(previous.cancelled,true);assert.equal(alert.currentTime,0);
+  alert.currentTime=1.1;dispatch(alert,'timeupdate');assert.equal(alert.currentTime,1);assert.equal(alert.paused,true);assert.equal(game.alertActive,false);
+  game.playAlert();const pending=timers.at(-1);game.reset();assert.equal(pending.cancelled,true);
 });
 
 test('game-over iris closes before the result is revealed', () => {

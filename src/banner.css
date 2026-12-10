@@ -1,0 +1,19 @@
+.banner[data-kind="ready"],.banner[data-kind="go"],.banner[data-kind="level"]{isolation:isolate;transform-origin:center;line-height:1.15;-webkit-text-stroke:7px #191c49}
+.banner[data-kind="ready"]{color:#fff;letter-spacing:.08em}
+.banner[data-kind="go"]{color:#caff64;font-size:clamp(66px,12vw,100px)}
+.banner[data-kind="level"]{color:color-mix(in srgb,var(--level-color,#7460cc) 25%,white);letter-spacing:.04em;text-shadow:0 5px 0 #191c49}
+.stage-dot.current,.stage-dot.done{background:var(--stage-color,#7460cc)}
+.banner.banner-play[data-kind="ready"]{animation:ready-charge .9s both}
+.banner.banner-play[data-kind="go"]{animation:go-launch .65s both}
+.banner.banner-play[data-kind="level"]{animation:level-impact 1.6s both}
+.banner[data-kind="level"]::before,.banner[data-kind="level"]::after,.banner[data-kind="go"]::before{content:"";position:absolute;pointer-events:none;z-index:-1}
+.banner[data-kind="level"]::before{inset:-.32em 5%;background:linear-gradient(105deg,transparent,var(--level-color,#7460cc) 22%,var(--level-color,#7460cc) 75%,transparent);border-block:2px solid #ffffff77;box-shadow:0 0 40px color-mix(in srgb,var(--level-color,#7460cc) 45%,transparent);transform:skewY(-4deg)}
+.banner[data-kind="level"]::after{inset:-.6em 0;background:linear-gradient(115deg,transparent 34%,#ffffff77 35%,#ffffff77 37%,transparent 38%,transparent 60%,#ffffff44 61%,#ffffff44 63%,transparent 64%);animation:level-light 1.6s both}
+.banner[data-kind="go"]::before{inset:-.35em 10%;background:radial-gradient(ellipse,#e6ff8655,transparent 70%);animation:go-aura .65s both}
+.banner.is-paused,.banner.is-paused::before,.banner.is-paused::after{animation-play-state:paused!important}
+@keyframes ready-charge{0%{opacity:0;transform:scale(.45);filter:blur(5px)}28%{opacity:1;transform:scale(1.1);filter:blur(0)}50%{transform:scale(.98)}75%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}
+@keyframes go-launch{0%{opacity:0;transform:scale(1.8) rotate(-8deg)}22%{opacity:1;transform:scale(.88) rotate(3deg)}45%{transform:scale(1.12) rotate(-1deg)}65%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-30px) scale(1.25)}}
+@keyframes level-impact{0%{opacity:0;transform:translateY(65px) scale(.25) rotate(-12deg)}19%{opacity:1;transform:translateY(-10px) scale(1.18) rotate(3deg)}31%{transform:translateY(4px) scale(.94) rotate(-2deg)}43%{transform:translateY(0) scale(1.04) rotate(0)}57%{transform:scale(1)}78%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-32px) scale(1.12)}}
+@keyframes level-light{0%,18%{opacity:0;transform:translateX(-40%)}35%{opacity:1}70%,100%{opacity:0;transform:translateX(40%)}}
+@keyframes go-aura{from{opacity:0;transform:scale(.5)}35%{opacity:1}to{opacity:0;transform:scale(1.8)}}
+@media(prefers-reduced-motion:reduce){.banner.banner-play,.banner::before,.banner::after{animation:none!important;transform:none!important}.banner[data-kind="level"]::after{display:none}}

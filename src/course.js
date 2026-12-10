@@ -10,9 +10,11 @@
   }))));
   window.Course = Object.freeze({
     levels:3,
+    levelColors:Object.freeze(['#7460cc','#3e9879','#c58b39']),
     levelLength:120,
+    lateralLimit:2.45,
+    lateralSpeed:4.7,
     lanes,
-    laneIndexForX:x=>lanes.reduce((nearest,lane,index)=>Math.abs(x-lane)<Math.abs(x-lanes[nearest])?index:nearest,1),
     booksPerLevel,requiredBooks,
     stepHeight:7.2/requiredBooks,
     stepDepth:17.4/requiredBooks,

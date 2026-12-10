@@ -16,7 +16,9 @@
       this.resultFireworks=window.ResultFireworks?new window.ResultFireworks($('result-fireworks')):null;
       this.music=$('background-music');this.musicBaseVolume=.16;this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;this.musicStarted=false;
       this.gameOverSound=$('game-over-sound');this.gameOverSound.volume=.8;this.gameOverPlayed=false;
-      this.alertSound=$('alert-sound');this.alertSound.volume=.75;this.alertActive=false;
+      this.alertSound=$('alert-sound');this.alertSound.volume=.75;this.alertActive=false;this.alertTimer=null;
+      this.alertSound.addEventListener('timeupdate',()=>{if(this.alertSound.currentTime>=1)this.stopAlert();});
+      this.alertSound.addEventListener('ended',()=>this.stopAlert());
       this.bookDestroySound=$('book-destroy-sound');this.bookDestroySound.volume=.9;this.bookDestroyActive=false;
       this.stairBreakSound=$('stair-break-sound');this.stairBreakVoices=[];this.stairBreakVoice=0;
       this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;
@@ -56,28 +58,25 @@
       $('sound-button').addEventListener('click',()=>{this.sound=!this.sound;this.updateSoundButton();if(this.sound){this.unlockAudio();this.tone(660,.1);}this.syncMusic();try{localStorage.setItem('cheat-or-solve-sound',this.sound?'on':'off');}catch{}});
       window.addEventListener('pointerup',e=>{
         const drag=this.drag;if(!drag||e.pointerId!==drag.id)return;
-        if(!drag.swiped&&e.pointerType==='mouse'&&['running','finalrun'].includes(this.state))this.world.targetX=this.screenToLane(e.clientX);
+        if(!drag.moved&&e.pointerType==='mouse'&&['running','finalrun'].includes(this.state))this.world.targetX=this.screenToPosition(e.clientX);
         this.drag=null;
       });
       window.addEventListener('pointercancel',()=>{this.drag=null;});
       $('game').addEventListener('pointerdown',e=>{
         if(e.target.closest('button')||!['running','finalrun'].includes(this.state)||e.isPrimary===false||(e.pointerType==='mouse'&&e.button!==0))return;
-        this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,swiped:false};
+        if(this.drag)return;
+        this.drag={id:e.pointerId,x:e.clientX,targetX:this.world.targetX,moved:false};
       });
       window.addEventListener('pointermove',e=>{
-        const drag=this.drag;if(!drag||e.pointerId!==drag.id||drag.swiped||!['running','finalrun'].includes(this.state))return;
-        const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-        const threshold=Math.max(24,Math.min(48,$('game').getBoundingClientRect().width*.08));
-        if(Math.abs(dx)<threshold||Math.abs(dx)<Math.abs(dy)*1.2)return;
-        this.shiftLane(Math.sign(dx));drag.swiped=true;
+        const drag=this.drag;if(!drag||e.pointerId!==drag.id||!['running','finalrun'].includes(this.state))return;
+        const dx=e.clientX-drag.x;
+        if(Math.abs(dx)>4)drag.moved=true;
+        const width=Math.max(1,Math.min(620,$('game').getBoundingClientRect().width));
+        this.world.targetX=this.clampPosition(drag.targetX+dx/width*COURSE.lateralLimit*2);
       });
       window.addEventListener('keydown',e=>{
         if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)&&!e.target.closest('button'))e.preventDefault();
         const key=e.key.toLowerCase();
-        if(!e.repeat&&!this.keys[key]){
-          if(key==='arrowleft'||key==='a')this.shiftLane(-1);
-          if(key==='arrowright'||key==='d')this.shiftLane(1);
-        }
         this.keys[key]=true;
         if(e.key==='Escape'){if(this.state==='paused')this.resume();else this.pause();}
         if(this.state==='question'&&['1','2','3'].includes(e.key))this.answer(this.currentQuestion.options[Number(e.key)-1]);
@@ -88,22 +87,17 @@
       document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause();this.syncMusic();});
       $('answer-options').addEventListener('click',e=>{const b=e.target.closest('[data-answer]');if(b)this.answer(Number(b.dataset.answer));});
     }
-    screenToLane(x){
+    clampPosition(x){return Math.max(-COURSE.lateralLimit,Math.min(COURSE.lateralLimit,x));}
+    screenToPosition(x){
       const {left=0,width}=$('game').getBoundingClientRect();
-      const index=Math.max(0,Math.min(COURSE.lanes.length-1,Math.floor((x-left)/Math.max(1,width)*COURSE.lanes.length)));
-      return COURSE.lanes[index];
-    }
-    shiftLane(direction){
-      if(!['running','finalrun'].includes(this.state))return;
-      const index=COURSE.laneIndexForX(this.world.targetX);
-      this.world.targetX=COURSE.lanes[Math.max(0,Math.min(COURSE.lanes.length-1,index+Math.sign(direction)))];
+      return this.clampPosition(((x-left)/Math.max(1,width)-.5)*COURSE.lateralLimit*2);
     }
     reset(){
       this.resultFireworks?.reset();
       this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();
       this.music.pause();this.music.currentTime=0;
       this.gameOverSound.pause();this.gameOverSound.currentTime=0;this.gameOverPlayed=false;
-      this.alertSound.pause();this.alertSound.currentTime=0;this.alertActive=false;
+      this.stopAlert();this.alertSound.currentTime=0;
       this.bookDestroySound.pause();this.bookDestroySound.currentTime=0;this.bookDestroyActive=false;
       this.stairBreakVoices.forEach(voice=>{voice.pause();voice.currentTime=0;});this.stairBreakVoice=0;
       this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;
@@ -125,14 +119,25 @@
       if(!this.world?.modelReady)return;
       this.unlockAudio();this.reset();this.state='transition';this.syncMusic();this.tone(523,.12);$('hud').hidden=false;this.pop($('hud'));
       this.world.startCamera(()=>{
-        this.state='running';this.world.animateCharacter('Running',true);this.tone(784,.15);
-        $('swipe-tutorial').hidden=false;this.announce('좌우로 스와이프');
-        this.after(3,()=>{$('swipe-tutorial').hidden=true;});
+        this.state='ready';this.world.animateCharacter('Walking',false);this.showBanner('READY',.9);this.tone(523,.12);
+        this.after(.9,()=>{this.showBanner('GO!',.65);this.tone(784,.15);});
+        this.after(1.55,()=>{
+          this.state='running';this.world.animateCharacter('Running',true);
+          $('swipe-tutorial').hidden=false;this.announce('좌우로 스와이프');
+          this.after(3,()=>{$('swipe-tutorial').hidden=true;});
+        });
       });
     }
     home(){this.reset();this.state='menu';this.syncMusic();$('menu').hidden=false;this.pop($('menu'));$('start-button').focus({preventScroll:true});}
     after(seconds,fn){this.jobs.push({at:this.clock+seconds,fn});}
-    showBanner(text,duration=1.15){const id=(this.bannerId||0)+1;this.bannerId=id;$('banner').textContent=text;$('banner').hidden=false;this.pop($('banner'));this.after(duration,()=>{if(this.bannerId===id)$('banner').hidden=true;});this.announce(text);}
+    showBanner(text,duration=1.15){
+      const id=(this.bannerId||0)+1;this.bannerId=id;const banner=$('banner');
+      banner.textContent=text;banner.dataset.kind=/^LEVEL /.test(text)?'level':text==='READY'?'ready':text==='GO!'?'go':'normal';
+      if(banner.dataset.kind==='level')banner.style.setProperty('--level-color',COURSE.levelColors[Number(text.slice(6))-1]||COURSE.levelColors[0]);
+      banner.classList.remove('banner-play','is-paused');banner.hidden=false;void banner.offsetWidth;banner.classList.add('banner-play');
+      if(banner.dataset.kind==='normal')this.pop(banner);
+      this.after(duration,()=>{if(this.bannerId===id)banner.hidden=true;});this.announce(text);
+    }
     pop(el){if(this.motionReduced)return;el.animate([{opacity:0,scale:'.82'},{opacity:1,scale:'1.04',offset:.75},{opacity:1,scale:'1'}],{duration:360,easing:'cubic-bezier(.2,.75,.3,1)'});}
     updateHUD(){
       $('book-count').textContent=this.books;$('book-counter').setAttribute('aria-label',`보유한 책 ${this.books}권`);
@@ -146,6 +151,7 @@
       }
       document.querySelectorAll('.stage-dot').forEach((el,i)=>{
         const offset=COURSE.checkpointIndex(i,0),results=this.solved.slice(offset,offset+QUIZ.questionsPerLevel[i]);
+        el.style.setProperty('--stage-color',COURSE.levelColors[i]);
         el.className='stage-dot';if(i===this.stage)el.classList.add('current');
         if(results.every(result=>result!==null))el.classList.add(results.every(Boolean)?'done':'cheated');
       });
@@ -197,10 +203,9 @@
       this.failureKind='detected';
       this.failureReason='AI 감지기에 걸려 보유한 책이 0권이 되었습니다.';
       this.state='ending';this.keys={};this.drag=null;this.jobs=[];$('pause-button').disabled=true;$('banner').hidden=true;
-      this.playGameOver();
       $('ending-notice').textContent='책 0권 · AI 감지로 탈락';$('ending-notice').hidden=!$('detection-notice').hidden;
       this.announce(this.failureReason);
-      this.world.detectorDefeat(()=>this.queueResult(false));
+      this.world.detectorDefeat(()=>this.queueResult(false),()=>this.playGameOver());
     }
     openQuestion(){
       this.questionClosed=false;
@@ -265,7 +270,7 @@
       if(this.questionIndex===QUIZ.questionsPerLevel[this.stage]){
         this.world.openLevelGate(this.stage);
         this.stage++;this.questionIndex=0;
-        if(this.stage<COURSE.levels)this.showBanner('LEVEL '+(this.stage+1),1.2);
+        if(this.stage<COURSE.levels)this.showBanner('LEVEL '+(this.stage+1),1.6);
         else{this.state='finalrun';this.showBanner('최종 도전',1.2);}
       }
       if(this.pendingAI){this.world.hazards.activateFrom(passed+1,this.aiUses);this.pendingAI=false;}
@@ -273,12 +278,14 @@
     }
     pause(){
       if(!['running','finalrun','question','climbing','ready','resolving','detecting'].includes(this.state))return;
+      $('banner').classList.add('is-paused');
       this.previousState=this.state;this.previousFocus=document.activeElement;this.state='paused';this.syncMusic();this.keys={};this.drag=null;
       $('swipe-tutorial').classList.add('is-paused');
       $('question-panel').hidden=true;$('modal-layer').hidden=false;$('pause-panel').hidden=false;$('resume-button').focus({preventScroll:true});
     }
     resume(){
       if(this.state!=='paused')return;this.unlockAudio();this.state=this.previousState;this.syncMusic();$('pause-panel').hidden=true;
+      $('banner').classList.remove('is-paused');
       $('swipe-tutorial').classList.remove('is-paused');
       if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.world.studyLeaving){$('question-panel').hidden=false;}
       else $('modal-layer').hidden=true;
@@ -302,11 +309,10 @@
       if(this.state!=='climbing')return;this.state='ending';$('climb-controls').hidden=true;$('pause-button').disabled=true;
       const success=this.used>=COURSE.requiredBooks;
       if(!success)this.failureKind='insufficientBooks';
-      if(!success)this.playGameOver();
       if(!success)this.failureReason=`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
-      $('ending-notice').textContent=success?'정상 도달!':'책 계단이 무너집니다';$('ending-notice').hidden=false;
+      $('ending-notice').textContent=success?'정상 도달!':'책이 부족해요!';$('ending-notice').hidden=false;
       if(!success)[...$('book-meter').children].forEach((cell,i)=>{const offset=COURSE.checkpointIndex(i,0);if(this.solved.slice(offset,offset+QUIZ.questionsPerLevel[i]).includes(false))cell.classList.add('missing');});
-      this.world.finish(success,this.used,()=>this.queueResult(success),(order,total)=>this.playStairBreak(order,total));
+      this.world.finish(success,this.used,()=>this.queueResult(success),(order,total)=>this.playStairBreak(order,total),()=>this.playGameOver());
     }
     queueResult(success){
       if(this.state!=='ending'||this.resultPending)return;
@@ -424,6 +430,8 @@
       for(let i=this.jobs.length-1;i>=0;i--){if(this.jobs[i].at<=this.clock){const job=this.jobs.splice(i,1)[0];job.fn();}}
       if(this.state==='result'){this.updateResultCounters(dt);this.resultFireworks?.update(dt);return;}
       if(['running','finalrun'].includes(this.state)){
+        const direction=Number(Boolean(this.keys.arrowright||this.keys.d))-Number(Boolean(this.keys.arrowleft||this.keys.a));
+        if(direction)this.world.targetX=this.clampPosition(this.world.targetX+direction*COURSE.lateralSpeed*dt);
         this.distance+=dt*COURSE.speed;
         if(this.state==='running'){
           const stop=COURSE.gateStops[this.stage][this.questionIndex]+this.stage*COURSE.levelLength;
@@ -483,7 +491,12 @@
       this.duckMusic(.4);voice.play().catch(()=>{});
     }
     playAlert(){
+      this.stopAlert();
       this.alertSound.pause();this.alertSound.currentTime=0;this.alertActive=true;this.syncMusic();
+    }
+    stopAlert(){
+      clearTimeout(this.alertTimer);this.alertTimer=null;this.alertActive=false;this.alertSound.pause();
+      if(this.alertSound.currentTime>1)this.alertSound.currentTime=1;
     }
     playGameOver(){
       if(this.gameOverPlayed)return;
@@ -498,8 +511,11 @@
       if(audible&&this.gameOverPlayed&&!this.gameOverSound.ended){
         if(this.gameOverSound.paused)this.gameOverSound.play().catch(()=>{});
       }else this.gameOverSound.pause();
+      clearTimeout(this.alertTimer);this.alertTimer=null;
+      if(this.alertActive&&this.alertSound.currentTime>=1)this.stopAlert();
       if(audible&&this.alertActive&&!this.alertSound.ended){
         if(this.alertSound.paused)this.alertSound.play().catch(()=>{});
+        this.alertTimer=setTimeout(()=>this.stopAlert(),Math.max(0,1-this.alertSound.currentTime)*1000);
       }else this.alertSound.pause();
       if(audible&&this.bookDestroyActive&&!this.bookDestroySound.ended){
         if(this.bookDestroySound.paused)this.bookDestroySound.play().catch(()=>{});

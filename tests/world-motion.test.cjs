@@ -19,10 +19,10 @@ const source=fs.readFileSync(path.join(__dirname,'../src/world.js'),'utf8')
   .replace('  AFRAME.registerComponent(', '  window.TestWorld=RunnerWorld;\n  AFRAME.registerComponent(');
 vm.runInNewContext(source,context);
 
-test('lane changes travel smoothly and settle exactly on one of the three lane centers',()=>{
+test('free movement follows arbitrary positions smoothly and clamps at the road edges',()=>{
   const world=Object.create(context.window.TestWorld.prototype);
   world.player={position:new Position(),rotation:{}};world.blob={position:new Position()};world.animateCharacter=()=>{};world.x=0;
-  for(const [requested,lane] of [[1.3,1.7],[100,1.7],[.2,0],[-100,-1.7]]){
+  for(const [requested,lane] of [[1.3,1.3],[100,2.45],[.2,.2],[-100,-2.45]]){
     world.targetX=requested;const before=world.x;
     world.move(1/60,10,true);assert.equal(world.targetX,lane);
     assert.ok(world.x>=Math.min(before,lane)&&world.x<=Math.max(before,lane));
@@ -32,6 +32,18 @@ test('lane changes travel smoothly and settle exactly on one of the three lane c
   }
 });
 
+test('completed stairs stay intact for one second before the collapse scene starts',()=>{
+  const world=Object.create(context.window.TestWorld.prototype),tweens=[];
+  let collapsed=0,finished=0,breaks=0;
+  world.animateCharacter=(name,moving)=>{assert.equal(name,'Walking');assert.equal(moving,false);};
+  world.tween=(duration,update,complete,easing)=>tweens.push({duration,update,complete,easing});
+  world.collapseStairs=(complete,onBreak)=>{collapsed++;onBreak(0,1);complete();};
+  world.finish(false,8,()=>finished++,()=>breaks++);
+  assert.equal(collapsed,0);assert.equal(tweens.length,1);assert.equal(tweens[0].duration,1);
+  tweens[0].update(.99);assert.equal(collapsed,0);assert.equal(finished,0);
+  tweens[0].complete();assert.equal(collapsed,1);assert.equal(finished,1);assert.equal(breaks,1);
+});
+
 for(const method of ['collapseStairs','detectorDefeat']){
   test(`${method} carries the camera down with the falling player`,()=>{
     const world=Object.create(context.window.TestWorld.prototype),tweens=[];
@@ -39,12 +51,17 @@ for(const method of ['collapseStairs','detectorDefeat']){
     world.camera={position:new Position(4,5,-372),lookCalls:0,lookAt(...target){this.lookCalls++;this.target=target;}};
     world.blob={visible:true};world.stairs={children:[]};world.modelEl={object3D:{}};world.animateCharacter=()=>{};
     world.tween=(duration,update,complete)=>tweens.push({duration,update,complete});
-    let finished=false;world[method](()=>finished=true);
+    let finished=false,fallEvents=0;
+    const onFall=()=>fallEvents++;
+    if(method==='collapseStairs')world[method](()=>finished=true,()=>{},onFall);
+    else world[method](()=>finished=true,onFall);
+    assert.equal(fallEvents,0,'fall callback waits through the initial hold');
     const startY=world.player.position.y,cameraPosition=world.camera.position.clone();
     assert.ok(cameraPosition.y>startY+6);
     const offset={x:cameraPosition.x-world.player.position.x,y:cameraPosition.y-startY,z:cameraPosition.z-world.player.position.z};
     for(let frame=0;frame<=100;frame++){
       [...tweens].reverse().forEach(tween=>tween.update(frame/100));
+      if(frame/100*tweens.at(-1).duration<=(method==='collapseStairs'?.22:.4))assert.equal(fallEvents,0);
       const camera=world.camera.position,player=world.player.position;
       for(const axis of ['x','y','z'])assert.ok(Math.abs(camera[axis]-player[axis]-offset[axis])<1e-8,'camera keeps its distance from the player');
       assert.deepEqual(world.camera.target,[player.x,player.y+.9,player.z]);
@@ -52,6 +69,7 @@ for(const method of ['collapseStairs','detectorDefeat']){
     assert.ok(world.camera.lookCalls>100);assert.ok(world.player.position.y<startY-5);
     assert.ok(world.camera.position.y<cameraPosition.y-5,'camera falls together with the player');
     if(method==='detectorDefeat')assert.ok(Math.abs(world.player.position.x)>3,'player falls beyond the road edge');
+    assert.equal(fallEvents,1,'actual fall triggers the sound callback once');
     tweens.forEach(tween=>tween.complete());assert.equal(finished,true);
   });
 }
