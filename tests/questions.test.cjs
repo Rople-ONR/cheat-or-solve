@@ -9,6 +9,11 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/course.js'), 'ut
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/questions.js'), 'utf8'), context);
 const quiz = context.window.Quiz;
 
+test('reached multiplier matches the five markers placed along the book stairs',()=>{
+  const course=context.window.Course;
+  for(const [books,multiplier] of [[0,0],[5,0],[6,1],[17,1],[18,2],[28,2],[30,3],[42,4],[54,5],[60,5]])assert.equal(course.multiplierForBooks(books),multiplier);
+});
+
 test('each stage places at most 20 books and the 60-book staircase reaches the original summit', () => {
   const course=context.window.Course;
   assert.equal(course.booksPerLevel,20);

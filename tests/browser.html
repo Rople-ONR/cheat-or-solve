@@ -18,7 +18,7 @@ function view(name){
   if(name==='detector'){const item=scanner(12);game.state='question';world.x=-1.7;world.player.position.x=-1.7;game.distance=item.distance-7;world.player.position.z=-game.distance;world.camera.position.set(1,5.4,-game.distance+8.8);world.camera.lookAt(0,.9,-game.distance-7);world.hazards.update(.01,world.time,game);}
   if(name==='detection'){const item=scanner(15);game.hitObstacle(item);tick(.85);}
   if(name==='failure'){fresh(8);game.startClimbing();tick(8);}
-  if(name==='success'){fresh(win.Course.requiredBooks);game.startClimbing();tick(13);}
+  if(name==='success'){fresh(win.Course.requiredBooks);game.startClimbing();tick(11.5);}
   if(name==='gate'){fresh();const gate=world.levelGates[0];game.distance=-gate.position.z-10;world.move(.1,game.distance,true);world.camera.position.set(0,5.4,-game.distance+8.8);world.camera.lookAt(0,2.5,gate.position.z);}
   render();
 }
@@ -44,6 +44,9 @@ async function run(){
   check(world.hazards.items.filter(i=>i.mount==='overhead').every(i=>i.projector.position.y>4.5&&i.beamOrigin.y>4),'overhead detectors shine down from above the player');
   check(world.hazards.items.every(i=>i.model.rotation.x===Math.PI/2&&i.model.rotation.y===0),'the broad SCANNER face is oriented towards the beam');
   check(world.bookModelReady&&world.rows.every(r=>r.mesh.children.length===1),'book GLB attached to every pickup');
+  fresh();game.pickup(world.rows[0]);
+  if(!game.motionReduced)check(world.pickupFlights.length===1&&!world.bookMeshes[0].visible,'touched book flies into the player instead of instantly disappearing');
+  tick(.5);check(world.pickupFlights.length===0&&world.bookMeshes[0].visible&&game.books===1,'absorption ends with exactly one visible collected book');
   const floating=world.rows[0],initialTime=world.time;world.time=0;world.floatPickup(floating);
   const low=floating.mesh.position.y,angle=floating.mesh.rotation.y;world.time=.8;world.floatPickup(floating);
   check(floating.mesh.position.y!==low&&floating.mesh.rotation.y!==angle&&floating.mesh.position.y>=.5,'book items float above the road and slowly rotate');world.time=initialTime;
@@ -58,6 +61,7 @@ async function run(){
     if(before){tick(.45);check(game.distance===distance&&world.time===time,'world frozen during loss of '+before);}
     tick(4.5);check(game.books===after,'book penalty '+before+' → '+after);
     check(after?game.state==='running':game.state==='result','correct continuation after '+before+' books');
+    if(!after)check(doc.getElementById('result-height-block').hidden&&doc.getElementById('result-stats').hidden&&game.resultCounters===null,'scanner game-over result has no numeric statistics');
   }
   const item=scanner(9);game.hitObstacle(item);tick(.5);const ghosts=world.lossVisuals.length;
   game.pause();const clock=game.clock;tick(.5);check(game.clock===clock&&world.lossVisuals.length===ghosts,'pause freezes disappearance');game.resume();tick(2);check(game.books===4,'disappearance resumes once');
@@ -74,18 +78,19 @@ async function run(){
   check(Math.abs(world.player.position.z+win.Course.climbStart+26)<.001,'player arrives before success result');
   fresh(8);game.startClimbing();while(game.state==='climbing')tick(.01);
   const fallCamera=world.camera.position.clone(),fallView=world.camera.quaternion.clone();tick(.6);
-  check(world.camera.position.equals(fallCamera)&&world.camera.quaternion.equals(fallView),'camera position and orientation remain fixed throughout the fall');
+  check(world.camera.position.equals(fallCamera)&&!world.camera.quaternion.equals(fallView),'camera stays above and rotates to watch the falling player');
   tick(3);check(game.state==='result'&&game.used===8&&world.player.position.y<0,'insufficient books cause visible collapse and fall');
-  tick(4);check(doc.getElementById('used-count').textContent==='8권'&&game.resultCounters===null,'sequential result counters finish at their actual totals');
-  check(doc.getElementById('result-reason').textContent.includes('52권 부족'),'failure explains exact book shortfall');
+  tick(4);check(doc.querySelector('#result-summary .result-summary-card:last-child strong').textContent==='8권'&&game.resultCounters===null,'sequential result counters finish at their actual totals');
+  check(win.Endings.ready&&doc.getElementById('ending-message').textContent.length>0,'editable JSON ending message appears after the counters finish');
+  check(doc.getElementById('result-reason').hidden&&doc.getElementById('result-reason').textContent==='','shortfall text is removed below GAME OVER');
   for(const [width,height] of [[1440,900],[1024,600],[800,600],[390,700],[360,640]]){
     frame.style.width=width+'px';frame.style.height=height+'px';
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     doc.getElementById('result').getAnimations({subtree:true}).forEach(a=>a.finish());
     const rect=selector=>doc.querySelector(selector).getBoundingClientRect();
-    const title=rect('#result-title'),reason=rect('#result-reason'),heightBox=rect('.result-height'),stats=rect('.result-stats'),actions=rect('.result-actions');
-    check(title.bottom<=reason.top&&reason.bottom<=heightBox.top&&heightBox.bottom<=stats.top&&stats.bottom<actions.top,`result text and buttons do not overlap at ${width}×${height}`);
-    check([title,reason,heightBox,stats,actions].every(r=>r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height),`all result content fits inside ${width}×${height}`);
+    const boxes=['#result-title','#result-summary','#result-reason','.result-height','.result-stats','#ending-message','.result-actions'].filter(selector=>!doc.querySelector(selector).hidden).map(rect);
+    check(boxes.every((box,i)=>!i||boxes[i-1].bottom<=box.top),`result text and buttons do not overlap at ${width}×${height}`);
+    check(boxes.every(r=>r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height),`all result content fits inside ${width}×${height}`);
   }
   frame.style.width='100%';frame.style.height='100%';
   fresh(win.Course.requiredBooks);game.startClimbing();tick(9.5);check(game.state==='result','60 stairs and arrival complete within 9.5 seconds');

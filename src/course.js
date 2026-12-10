@@ -14,6 +14,7 @@
     booksPerLevel,requiredBooks,
     stepHeight:7.2/requiredBooks,
     stepDepth:17.4/requiredBooks,
+    multiplierForBooks:books=>Math.max(0,Math.min(5,Math.floor(books/requiredBooks*5+.5))),
     gatesPerLevel,gateStops,gatePickups,
     checkpointIndex:(stage,gate)=>gatesPerLevel.slice(0,stage).reduce((sum,n)=>sum+n,0)+gate,
     gateOffset:1.5,

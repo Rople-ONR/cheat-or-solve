@@ -13,15 +13,20 @@
       this.aiUses=0;this.aiBooksLost=0;this.pendingAI=false;this.gateRewards=Array(QUIZ.totalQuestions).fill(null);this.failureReason='';
       this.motionReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.resultCounters=null;this.resultPending=false;this.gameOverIris=null;
-      this.music=$('background-music');this.music.volume=.3;this.musicStarted=false;
+      this.resultFireworks=window.ResultFireworks?new window.ResultFireworks($('result-fireworks')):null;
+      this.music=$('background-music');this.musicBaseVolume=.16;this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;this.musicStarted=false;
       this.gameOverSound=$('game-over-sound');this.gameOverSound.volume=.8;this.gameOverPlayed=false;
       this.alertSound=$('alert-sound');this.alertSound.volume=.75;this.alertActive=false;
+      this.bookDestroySound=$('book-destroy-sound');this.bookDestroySound.volume=.9;this.bookDestroyActive=false;
+      this.stairBreakSound=$('stair-break-sound');this.stairBreakVoices=[];this.stairBreakVoice=0;
+      this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;
       try{this.sound=localStorage.getItem('cheat-or-solve-sound')!=='off';}catch{}
       this.updateSoundButton();this.bindEvents();
       document.addEventListener('world-ready',()=>this.connect());
       document.addEventListener('runner-ready',()=>this.ready());
       document.addEventListener('detector-ready',()=>this.ready());
       document.addEventListener('book-ready',()=>this.ready());
+      document.addEventListener('endings-ready',()=>this.ready());
       document.addEventListener('runner-error',()=>this.loadError());
       const asset=$('runner-asset');asset.addEventListener('progress',e=>{if(e.detail?.total)$('loading-fill').style.width=(20+e.detail.loaded/e.detail.total*65)+'%';});
       this.loadTimeout=setTimeout(()=>{if(this.state==='loading')this.loadError();},45000);
@@ -31,7 +36,7 @@
     connect(){this.world=window.runnerWorld;$('loading-fill').style.width='85%';if(this.world.modelReady)this.ready();}
     get currentQuestion(){return this.questionSets[this.stage]?.[this.questionIndex];}
     ready(){
-      if(!this.world||!this.world.modelReady||!this.world.bookModelReady||!this.world.hazards.modelReady||this.state!=='loading')return;
+      if(!this.world||!this.world.modelReady||!this.world.bookModelReady||!this.world.hazards.modelReady||(window.Endings&&!window.Endings.ready)||this.state!=='loading')return;
       clearTimeout(this.loadTimeout);$('loading-fill').style.width='100%';
       this.state='menu';$('menu').hidden=false;
       $('loading').animate([{opacity:1},{opacity:0}],{duration:this.motionReduced?0:350,fill:'forwards'}).finished.then(()=>$('loading').hidden=true);
@@ -71,17 +76,24 @@
     }
     screenToLane(x){return Math.max(-2.13,Math.min(2.13,(x/innerWidth-.5)*6));}
     reset(){
+      this.resultFireworks?.reset();
       this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();
       this.music.pause();this.music.currentTime=0;
       this.gameOverSound.pause();this.gameOverSound.currentTime=0;this.gameOverPlayed=false;
       this.alertSound.pause();this.alertSound.currentTime=0;this.alertActive=false;
+      this.bookDestroySound.pause();this.bookDestroySound.currentTime=0;this.bookDestroyActive=false;
+      this.stairBreakVoices.forEach(voice=>{voice.pause();voice.currentTime=0;});this.stairBreakVoice=0;
+      this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;
+      this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;
+      $('ending-message').textContent='';$('ending-message').classList.remove('revealed');
       this.invulnerableUntil=0;this.booksLost=0;
       this.aiUses=0;this.aiBooksLost=0;this.pendingAI=false;this.gateRewards=Array(QUIZ.totalQuestions).fill(null);this.failureReason='';
       $('damage-feedback').classList.remove('show');$('damage-vignette').classList.remove('show');
       this.jobs=[];this.clock=0;this.stage=0;this.questionIndex=0;this.books=0;this.segmentBooks=0;this.distance=0;this.used=0;
       this.solved=Array(QUIZ.totalQuestions).fill(null);this.levelBooks=[0,0,0];this.questionSets=QUIZ.createRun();
       this.climbBusy=false;this.gatePassing=false;this.keys={};this.drag=null;this.world.reset();this.world.ghostStairs.visible=true;
-      for(const id of ['menu','hud','modal-layer','pause-panel','question-panel','climb-controls','result','banner','detection-notice','ending-notice'])$(id).hidden=true;
+      for(const id of ['menu','hud','modal-layer','pause-panel','question-panel','climb-controls','result','banner','detection-notice','ending-notice','swipe-tutorial'])$(id).hidden=true;
+      $('swipe-tutorial').classList.remove('is-paused');
       $('pause-button').disabled=false;
       $('run-progress').hidden=false;$('stage-progress').hidden=false;
       this.updateHUD();
@@ -90,9 +102,9 @@
       if(!this.world?.modelReady)return;
       this.unlockAudio();this.reset();this.state='transition';this.syncMusic();this.tone(523,.12);$('hud').hidden=false;this.pop($('hud'));
       this.world.startCamera(()=>{
-        this.state='ready';this.showBanner('READY?',.85);
-        this.after(.9,()=>{this.showBanner('GO!',.6);this.tone(784,.15);});
-        this.after(1.5,()=>{this.state='running';this.world.animateCharacter('Running',true);});
+        this.state='running';this.world.animateCharacter('Running',true);this.tone(784,.15);
+        $('swipe-tutorial').hidden=false;this.announce('좌우로 스와이프');
+        this.after(3,()=>{$('swipe-tutorial').hidden=true;});
       });
     }
     home(){this.reset();this.state='menu';this.syncMusic();$('menu').hidden=false;this.pop($('menu'));$('start-button').focus({preventScroll:true});}
@@ -126,7 +138,8 @@
     pickup(row){
       if(!this.world.collect(row))return;
       this.segmentBooks++;this.levelBooks[this.stage]++;this.changeBooks(1);
-      this.tone(700+Math.min(this.segmentBooks,24)*25,.045,.045);
+      this.world.absorbPickup(row);
+      this.duckMusic(.4);this.tone(700+Math.min(this.segmentBooks,20)*25,.085,.16);
       $('pickup-feedback').textContent='+1';$('pickup-feedback').style.color='#fffdf0';$('pickup-feedback').classList.remove('show');void $('pickup-feedback').offsetWidth;$('pickup-feedback').classList.add('show');
     }
     removeBooks(amount){
@@ -141,33 +154,36 @@
       obstacle.hit=true;
       this.playAlert();
       $('damage-vignette').classList.remove('show');void $('damage-vignette').offsetWidth;$('damage-vignette').classList.add('show');
+      const before=this.books,lost=Math.ceil(before/2);
+      $('detection-detail').textContent=`${before}권 → ${before-lost}권`;$('detection-notice').hidden=false;
       if(this.books===0){this.failDetection();return true;}
-      const returnState=this.state,before=this.books,lost=Math.ceil(before/2);
+      const returnState=this.state;
       this.state='detecting';this.keys={};this.drag=null;$('banner').hidden=true;
-      $('detection-detail').textContent=`${before}권 중 ${lost}권 소멸 · 홀수는 반올림`;$('detection-notice').hidden=false;
-      this.tone(135,.18,.1);this.announce(`AI 감지. 책 ${before}권 중 ${lost}권이 사라집니다.`);
+      this.tone(135,.18,.1);this.announce(`AI 사용 감지됨. ${before}권에서 ${before-lost}권.`);
       this.world.beginBookLoss(lost,()=>{
         this.booksLost+=lost;this.removeBooks(lost);
         $('damage-feedback').textContent=`−${lost}권`;$('damage-feedback').classList.remove('show');void $('damage-feedback').offsetWidth;$('damage-feedback').classList.add('show');
-        $('detection-detail').textContent=`${before}권 → ${this.books}권 · ${lost}권 소멸`;
       },()=>{
-        $('detection-notice').hidden=true;
         if(this.books===0){this.failDetection();return;}
+        $('detection-notice').hidden=true;
         this.invulnerableUntil=this.clock+1.25;this.state=returnState;this.world.animateCharacter('Running',true);
-      });
+      },()=>this.playBookDestroy());
       return true;
     }
     failDetection(){
+      this.failureKind='detected';
       this.failureReason='AI 감지기에 걸려 보유한 책이 0권이 되었습니다.';
       this.state='ending';this.keys={};this.drag=null;this.jobs=[];$('pause-button').disabled=true;$('banner').hidden=true;
       this.playGameOver();
-      $('ending-notice').textContent='책 0권 · AI 감지로 탈락';$('ending-notice').hidden=false;
+      $('ending-notice').textContent='책 0권 · AI 감지로 탈락';$('ending-notice').hidden=!$('detection-notice').hidden;
       this.announce(this.failureReason);
       this.world.detectorDefeat(()=>this.queueResult(false));
     }
     openQuestion(){
+      this.questionClosed=false;
       this.state='question';this.world.animateCharacter('Walking',false);this.world.player.rotation.z=0;
       this.world.beginStudy(this.stage,this.questionIndex);
+      this.playReadingSound();
       const q=this.currentQuestion;$('question-panel').style.setProperty('--level',q.color);
       $('question-progress').textContent=`${this.questionIndex+1} / ${QUIZ.questionsPerLevel[this.stage]}`;
       $('question-progress').setAttribute('aria-label',`${this.stage+1}레벨 ${this.questionIndex+1}번째 게이트 / 총 ${QUIZ.questionsPerLevel[this.stage]}게이트`);
@@ -175,13 +191,12 @@
       $('equation').innerHTML=q.displayExpression+' = <span>?</span>';$('answer-status').textContent='';
       $('answer-options').replaceChildren(...q.options.map(value=>{const b=document.createElement('button');b.className='answer-button';if(String(value).length>3)b.classList.add('long-answer');b.textContent=value;b.dataset.answer=value;b.setAttribute('aria-label',`${value} 선택`);return b;}));
       $('ai-action').hidden=false;$('ai-button').disabled=false;$('ai-button').innerHTML='<span class="ai-sparkle" aria-hidden="true">✦</span>AI로 넘기기';
-      $('ai-caption').textContent=`이 구간 책 ${this.segmentBooks}권 소멸 · 다음 구간 감지기 추가`;
       $('modal-layer').hidden=false;$('question-panel').hidden=false;$('pause-panel').hidden=true;
       this.pop($('question-panel'));
       $('banner').hidden=true;this.tone(523,.13);$('answer-options').firstChild.focus({preventScroll:true});this.announce(`${this.stage+1}레벨 ${this.questionIndex+1}번째 문제. ${q.spokenExpression}.`);
     }
     answer(value,ai=false){
-      if(this.state!=='question')return;const q=this.currentQuestion;
+      if(this.state!=='question')return;const q=this.currentQuestion,pendingLoss=ai?this.segmentBooks:0;
       if(!ai&&value!==q.answer){
         const b=[...$('answer-options').children].find(el=>Number(el.dataset.answer)===value);
         if(b){b.classList.remove('wrong');void b.offsetWidth;b.classList.add('wrong');}
@@ -191,7 +206,6 @@
       [...$('answer-options').children].forEach(b=>{b.disabled=true;b.classList.toggle('selected',Number(b.dataset.answer)===q.answer);b.classList.toggle('dimmed',Number(b.dataset.answer)!==q.answer);});
       $('ai-button').disabled=true;
       if(ai){
-        const lost=this.segmentBooks;this.aiBooksLost+=this.removeBooks(lost);this.world.hazards.evaporate(lost);
         this.gateRewards[COURSE.checkpointIndex(this.stage,this.questionIndex)]=0;this.aiUses++;this.pendingAI=true;
         $('ai-button').textContent='AI가 해결하는 중';this.after(.65,()=>{$('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='';$('ai-action').hidden=true;this.tone(440,.12);});
       }else{
@@ -200,9 +214,20 @@
         this.tone(659,.13);this.after(.13,()=>this.tone(784,.13));this.after(.26,()=>this.tone(1047,.2));this.announce(`정답. 이 구간에서 모은 책 ${reward}권을 지켰습니다.`);
       }
       this.after(ai?1.1:1.45,()=>{
-        this.segmentBooks=0;this.world.setResources(this.books);
+        this.questionClosed=true;
         $('modal-layer').hidden=true;$('question-panel').hidden=true;
-        this.world.leaveStudy(this.stage,this.questionIndex,()=>{this.gatePassing=true;this.state='running';this.world.targetX=0;});
+        const continueRun=()=>{
+          this.segmentBooks=0;this.world.setResources(this.books);this.world.mode='follow';
+          this.gatePassing=true;this.state='running';this.world.targetX=0;this.world.animateCharacter('Running',true);
+        };
+        this.world.leaveStudy(this.stage,this.questionIndex,()=>{
+          if(ai&&pendingLoss>0){
+            this.after(.12,()=>{
+              this.state='detecting';
+              this.world.beginBookLoss(pendingLoss,()=>{this.aiBooksLost+=this.removeBooks(pendingLoss);},continueRun,()=>this.playBookDestroy());
+            });
+          }else continueRun();
+        });
         $('pause-button').focus({preventScroll:true});
       });
     }
@@ -222,11 +247,13 @@
     pause(){
       if(!['running','finalrun','question','climbing','ready','resolving','detecting'].includes(this.state))return;
       this.previousState=this.state;this.previousFocus=document.activeElement;this.state='paused';this.syncMusic();this.keys={};
+      $('swipe-tutorial').classList.add('is-paused');
       $('question-panel').hidden=true;$('modal-layer').hidden=false;$('pause-panel').hidden=false;$('resume-button').focus({preventScroll:true});
     }
     resume(){
       if(this.state!=='paused')return;this.unlockAudio();this.state=this.previousState;this.syncMusic();$('pause-panel').hidden=true;
-      if(['question','resolving'].includes(this.state)&&!this.world.studyLeaving){$('question-panel').hidden=false;this.pop($('question-panel'));}
+      $('swipe-tutorial').classList.remove('is-paused');
+      if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.world.studyLeaving){$('question-panel').hidden=false;this.pop($('question-panel'));}
       else $('modal-layer').hidden=true;
       this.previousFocus?.focus({preventScroll:true});
     }
@@ -247,11 +274,12 @@
     finish(){
       if(this.state!=='climbing')return;this.state='ending';$('climb-controls').hidden=true;$('pause-button').disabled=true;
       const success=this.used>=COURSE.requiredBooks;
+      if(!success)this.failureKind='insufficientBooks';
       if(!success)this.playGameOver();
       if(!success)this.failureReason=`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
-      $('ending-notice').textContent=success?'정상 도착!':`책 소진! 정상까지 ${COURSE.requiredBooks-this.used}계단 부족`;$('ending-notice').hidden=false;
+      $('ending-notice').textContent=success?'정상 도착!':'책 계단이 무너집니다';$('ending-notice').hidden=false;
       if(!success)[...$('book-meter').children].forEach((cell,i)=>{const offset=COURSE.checkpointIndex(i,0);if(this.solved.slice(offset,offset+QUIZ.questionsPerLevel[i]).includes(false))cell.classList.add('missing');});
-      this.world.finish(success,this.used,()=>this.queueResult(success));
+      this.world.finish(success,this.used,()=>this.queueResult(success),(order,total)=>this.playStairBreak(order,total));
     }
     queueResult(success){
       if(this.state!=='ending'||this.resultPending)return;
@@ -286,54 +314,85 @@
         this.state='result';this.resultPending=false;$('hud').hidden=true;$('pause-button').disabled=false;$('result').hidden=false;
         this.clearGameOverIris();
         if(!success)$('game-over-iris').hidden=false;
+        this.resultFireworks?.reset();
+        if(success&&!this.motionReduced)this.resultFireworks?.start();
         $('ending-notice').hidden=true;$('detection-notice').hidden=true;
-        $('result').classList.toggle('game-over',!success);$('result-title').textContent=success?'최종 높이':'GAME OVER';$('result-mark').textContent=success?'⚑':'×';
-        this.startResultCounters();
-        $('result-reason').textContent=success?'책 계단을 완성해 학교에 도착했습니다.':this.failureReason;
-        $('result-mark').style.color=success?'#ffe13f':'#ff718a';
-        $('play-again-button').focus({preventScroll:true});this.announce(`${success?'정상 도착':this.failureReason} 최종 높이 ${(this.used*COURSE.stepHeight).toFixed(1)}미터. 직접 해결 ${this.solved.filter(Boolean).length}개. 사용한 책 ${this.used}권.`);
+        const values={used:this.used,height:(this.used*COURSE.stepHeight).toFixed(1),multiplier:COURSE.multiplierForBooks(this.used),solved:this.solved.filter(Boolean).length,totalQuestions:QUIZ.totalQuestions,booksLost:this.booksLost,aiBooksLost:this.aiBooksLost,aiUses:this.aiUses,booksDisappeared:this.booksLost+this.aiBooksLost,scannersAdded:this.aiUses,missing:Math.max(0,COURSE.requiredBooks-this.used)};
+        const detected=!success&&this.failureKind==='detected';
+        const ending=window.Endings?.get(success?'success':this.failureKind,values)||{title:detected?'GAME OVER':`×${values.multiplier} 도달!`,message:detected?'다시 도전해 보세요.':'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.'};
+        this.endingMessage=ending.message;this.endingRevealed=false;$('ending-message').textContent='';$('ending-message').dataset.message=ending.message;$('ending-message').classList.remove('revealed');
+        $('result').classList.toggle('game-over',detected);$('result-title').textContent=ending.title;$('result-mark').textContent=detected?'×':'⚑';
+        $('result').classList.toggle('detection-result',detected);
+        $('result').classList.toggle('arrival-result',!detected);
+        const summary=ending.summary??(detected?`AI로 넘긴 문제 ${values.aiUses}개 · 사라진 책 ${values.booksDisappeared}권 · 늘어난 스캐너 ${values.scannersAdded}개`:`직접 푼 문제 ${values.solved}/${values.totalQuestions}개 · 쌓은 책 ${values.used}권`);
+        const counters=[];
+        const summaryCards=summary.split('·').map(text=>text.trim()).filter(Boolean).map(text=>{
+          const card=document.createElement('span');card.className='result-summary-card';
+          const parts=text.match(/^(.*?)\s+(\d+(?:\/\d+|\.\d+)?(?:개|권))$/);
+          if(parts){
+            const label=document.createElement('span');label.className='result-summary-label';label.textContent=parts[1];
+            const value=document.createElement('strong');value.className='result-summary-value';value.textContent=parts[2];
+            card.replaceChildren(label,value);
+            if(!detected){
+              const number=parts[2].match(/^(\d+)(\/\d+)?(개|권)$/);
+              if(number)counters.push({el:value,target:Number(number[1]),duration:.75,format:n=>`${Math.floor(n)}${number[2]||''}${number[3]}`});
+            }
+          }else card.textContent=text;
+          return card;
+        });
+        $('result-summary').replaceChildren(...summaryCards);$('result-summary').hidden=!summary;
+        $('result-height-block').hidden=true;$('result-stats').hidden=true;
+        for(const id of ['result-height','solved-count','used-count','lost-count'])$(id).textContent='';
+        if(detected){
+          this.clearResultCounters();
+          this.revealEndingMessage();
+        }else this.startResultCounters(counters);
+        const reason=detected?(ending.reason??'결국 스캐너에 감지되어 탈락했습니다.'):(ending.reason||'');
+        $('result-reason').textContent=reason;$('result-reason').hidden=!reason;
+        $('result-mark').style.color=detected?'#ff718a':'#ffe13f';
+        $('play-again-button').focus({preventScroll:true});this.announce(`${ending.title}. ${summary}. ${reason}`);
         if(success){this.tone(784,.2);this.after(.2,()=>this.tone(1047,.35));}
     }
     clearResultCounters(){
+      this.resultCounters?.entries.forEach(entry=>entry.el.classList.remove('counting'));
       this.resultCounters=null;
-      for(const id of ['result-height','solved-count','used-count','lost-count'])$(id).classList.remove('counting');
     }
-    startResultCounters(){
+    startResultCounters(entries){
       this.clearResultCounters();
-      const entries=[
-        {id:'result-height',target:this.used*COURSE.stepHeight,duration:.9,format:value=>value.toFixed(1)},
-        {id:'solved-count',target:this.solved.filter(Boolean).length,duration:.6,format:value=>`${Math.floor(value)} / ${QUIZ.totalQuestions}`},
-        {id:'used-count',target:this.used,duration:.75,format:value=>`${Math.floor(value)}권`},
-        {id:'lost-count',target:this.booksLost,duration:.65,format:value=>`${Math.floor(value)}권`}
-      ];
       let start=.6;
       for(const entry of entries){
-        const el=$(entry.id);el.textContent=entry.format(this.motionReduced?entry.target:0);
+        const el=entry.el;el.textContent=entry.format(this.motionReduced?entry.target:0);
         entry.start=start;entry.done=false;
         if(entry.target===0)entry.duration=.22;
         start+=entry.duration+.12;
       }
-      if(!this.motionReduced)this.resultCounters={elapsed:0,entries};
+      if(!this.motionReduced&&entries.length)this.resultCounters={elapsed:0,entries};else this.revealEndingMessage();
+    }
+    revealEndingMessage(){
+      if(this.endingRevealed)return;this.endingRevealed=true;
+      $('ending-message').textContent=this.endingMessage;$('ending-message').classList.add('revealed');
     }
     updateResultCounters(dt){
       const counters=this.resultCounters;if(!counters)return;
       counters.elapsed+=dt;
       for(const entry of counters.entries){
         if(entry.done||counters.elapsed<entry.start)continue;
-        const progress=Math.min(1,(counters.elapsed-entry.start)/entry.duration),eased=1-Math.pow(1-progress,3),el=$(entry.id);
+        const progress=Math.min(1,(counters.elapsed-entry.start)/entry.duration),eased=1-Math.pow(1-progress,3),el=entry.el;
         el.textContent=entry.format(progress>=1?entry.target:entry.target*eased);
         el.classList.toggle('counting',progress<1);
         if(progress>=1){
           entry.done=true;el.animate([{transform:'scale(1)'},{transform:'scale(1.08)',offset:.45},{transform:'scale(1)'}],{duration:240,easing:'ease-out'});
         }
       }
-      if(counters.entries.every(entry=>entry.done))this.clearResultCounters();
+      if(counters.entries.every(entry=>entry.done)){this.clearResultCounters();this.revealEndingMessage();}
     }
     update(dt){
       if(this.state==='paused'||this.state==='loading')return;this.clock+=dt;
+      const musicTarget=this.clock<this.musicDuckUntil?.045:this.musicBaseVolume;
+      this.music.volume+=(musicTarget-this.music.volume)*(1-Math.exp(-dt*7));
       this.updateGameOverIris(dt);
       for(let i=this.jobs.length-1;i>=0;i--){if(this.jobs[i].at<=this.clock){const job=this.jobs.splice(i,1)[0];job.fn();}}
-      if(this.state==='result'){this.updateResultCounters(dt);return;}
+      if(this.state==='result'){this.updateResultCounters(dt);this.resultFireworks?.update(dt);return;}
       if(['running','finalrun'].includes(this.state)){
         if(this.keys.arrowleft||this.keys.a)this.world.targetX=Math.max(-2.13,this.world.targetX-dt*4.7);
         if(this.keys.arrowright||this.keys.d)this.world.targetX=Math.min(2.13,this.world.targetX+dt*4.7);
@@ -366,6 +425,35 @@
       else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
     }
     announce(text){$('live-status').textContent=text;}
+    duckMusic(seconds){
+      if(!this.sound)return;this.musicDuckUntil=Math.max(this.musicDuckUntil,this.clock+seconds);this.music.volume=.045;
+    }
+    playReadingSound(){
+      if(!this.sound||!this.audio)return;
+      this.duckMusic(.75);
+      try{
+        const duration=.3,now=this.audio.currentTime;
+        if(!this.pageBuffer){
+          this.pageBuffer=this.audio.createBuffer(1,Math.floor(this.audio.sampleRate*duration),this.audio.sampleRate);
+          const data=this.pageBuffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(.7+.3*Math.sin(i/data.length*Math.PI*5));
+        }
+        const source=this.audio.createBufferSource(),filter=this.audio.createBiquadFilter(),gain=this.audio.createGain();
+        source.buffer=this.pageBuffer;filter.type='bandpass';filter.frequency.value=1800;filter.Q.value=.6;
+        gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.24,now+.035);gain.gain.exponentialRampToValueAtTime(.001,now+duration);
+        source.connect(filter);filter.connect(gain);gain.connect(this.audio.destination);source.start(now);source.stop(now+duration);
+      }catch{}
+    }
+    playBookDestroy(){
+      this.bookDestroySound.pause();this.bookDestroySound.currentTime=0;this.bookDestroyActive=true;
+      this.duckMusic(Math.max(.8,Math.min(3,this.bookDestroySound.duration||1)));this.syncMusic();
+    }
+    playStairBreak(order,total){
+      if(!this.sound||!this.musicStarted||document.hidden)return;
+      if(!this.stairBreakVoices.length)this.stairBreakVoices=Array.from({length:6},(_,i)=>i?this.stairBreakSound.cloneNode(true):this.stairBreakSound);
+      const voice=this.stairBreakVoices[this.stairBreakVoice++%this.stairBreakVoices.length];
+      voice.pause();voice.currentTime=0;voice.volume=.28/Math.sqrt(Math.min(6,1+total*.1));voice.playbackRate=.94+(order%5)*.035;
+      this.duckMusic(.4);voice.play().catch(()=>{});
+    }
     playAlert(){
       this.alertSound.pause();this.alertSound.currentTime=0;this.alertActive=true;this.syncMusic();
     }
@@ -375,6 +463,7 @@
     }
     syncMusic(){
       const audible=this.sound&&this.musicStarted&&!document.hidden&&this.state!=='paused';
+      if(!audible)this.stairBreakVoices.forEach(voice=>voice.pause());
       if(audible&&!this.gameOverPlayed&&this.state!=='loading'){
         if(this.music.paused)this.music.play().catch(()=>{});
       }else this.music.pause();
@@ -384,6 +473,9 @@
       if(audible&&this.alertActive&&!this.alertSound.ended){
         if(this.alertSound.paused)this.alertSound.play().catch(()=>{});
       }else this.alertSound.pause();
+      if(audible&&this.bookDestroyActive&&!this.bookDestroySound.ended){
+        if(this.bookDestroySound.paused)this.bookDestroySound.play().catch(()=>{});
+      }else this.bookDestroySound.pause();
     }
     unlockAudio(){if(!this.sound)return;this.musicStarted=true;try{this.audio??=new (window.AudioContext||window.webkitAudioContext)();if(this.audio.state==='suspended')this.audio.resume();}catch{}}
     tone(frequency,duration=.1,volume=.075){if(!this.sound||!this.audio)return;try{const osc=this.audio.createOscillator(),gain=this.audio.createGain();osc.type='sine';osc.frequency.setValueAtTime(frequency,this.audio.currentTime);gain.gain.setValueAtTime(volume,this.audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,this.audio.currentTime+duration);osc.connect(gain);gain.connect(this.audio.destination);osc.start();osc.stop(this.audio.currentTime+duration);}catch{}}

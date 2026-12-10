@@ -15,6 +15,7 @@ function setup() {
       attributes:{},getBoundingClientRect(){return {width:1440,height:900};},
       addEventListener() {}, setAttribute(name,value) {this.attributes[name]=String(value);}, getAttribute(name){return this.attributes[name];}, focus() {}, pause() {this.paused=true;},
       play() {this.paused=false;this.playCount++;return Promise.resolve();},
+      cloneNode(){return element(Symbol('audio'));},
       animate() {return {finished: Promise.resolve()};},
       replaceChildren(...children) {this.children = children;},
     });
@@ -32,11 +33,13 @@ function setup() {
   const game = window.game;
   const world = {
     setResources() {}, animateCharacter() {}, reset() {}, ghostStairs: {},
+    rows:[],x:0,targetX:0,move(){},
     player: {position: {clone: () => ({add() {return this;}})}, rotation: {}},
     hazards: {isLive: () => true, evaporate() {}},
-    beginBookLoss(amount, commit, complete) {world.loss = {amount, commit, complete};},
+    beginBookLoss(amount, commit, complete,fade) {world.loss = {amount, commit, complete,fade};},
     detectorDefeat(complete) {world.defeat = complete;},
     collect(row) {if (row.collected) return false; row.collected = true; return true;},
+    absorbPickup(row){world.absorbed=row;},
     burst() {}, leaveStudy(stage, question, complete) {complete();},
     checkpoints:Array.from({length:5},()=>({visible:true})),
     openLevelGate(stage) {world.openedStage=stage;},
@@ -47,10 +50,12 @@ function setup() {
 
 for (const [books, lost, remaining] of [[10,5,5], [5,3,2], [3,2,1], [2,1,1], [1,1,0], [0,0,0], [217,109,108]]) {
   test(`detector: ${books} books loses ${lost}, leaves ${remaining}`, () => {
-    const {game, world} = setup();
+    const {game, world, element} = setup();
     game.books = books;game.levelBooks = [books,0,0];game.segmentBooks = books;
     const obstacle = {};
     assert.equal(game.hitObstacle(obstacle), true);
+    assert.equal(element('detection-detail').textContent,`${books}권 → ${remaining}권`);
+    assert.equal(element('detection-notice').hidden,false);
     assert.equal(obstacle.hit, true);
     assert.equal(game.hitObstacle(obstacle), false);
     if (books) {
@@ -74,10 +79,28 @@ for (const [books, lost, remaining] of [[10,5,5], [5,3,2], [3,2,1], [2,1,1], [1,
   });
 }
 
+test('starting runs immediately while showing the swipe gesture for three seconds',()=>{
+  const {game,world,element}=setup();world.modelReady=true;world.startCamera=complete=>complete();
+  game.start();assert.equal(game.state,'running');assert.equal(element('swipe-tutorial').hidden,false);
+  assert.equal(element('live-status').textContent,'좌우로 스와이프');
+  game.update(2.99);assert.equal(element('swipe-tutorial').hidden,false);assert.ok(game.distance>0);
+  game.update(.02);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'running');
+});
+
+test('tutorial timer pauses, restarts for a new game and is cleared when returning home',()=>{
+  const {game,world,element}=setup();world.modelReady=true;world.startCamera=complete=>complete();
+  game.start();game.update(1.2);game.pause();const clock=game.clock;game.update(10);assert.equal(game.clock,clock);
+  game.resume();game.update(1.79);assert.equal(element('swipe-tutorial').hidden,false);
+  game.update(.02);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'running');
+  game.start();game.update(1.5);assert.equal(element('swipe-tutorial').hidden,false);assert.equal(game.state,'running');
+  game.home();game.update(4);assert.equal(element('swipe-tutorial').hidden,true);assert.equal(game.state,'menu');
+});
+
 test('pickup awards one book immediately and cannot be collected twice', () => {
-  const {game} = setup(), row = {};
+  const {game,world} = setup(), row = {};
   game.pickup(row);game.pickup(row);
   assert.equal(game.books, 1);assert.equal(game.segmentBooks, 1);assert.equal(game.levelBooks[0], 1);
+  assert.equal(world.absorbed,row);
 });
 
 test('detection removes newest books first, preserving correct segment accounting', () => {
@@ -104,11 +127,17 @@ test('pause freezes detection and resume returns to the same cinematic', () => {
   world.loss.commit();world.loss.complete();assert.equal(game.books,2);assert.equal(game.state,'running');
 });
 
-test('AI skipping removes only this segment; solving never duplicates collected books', () => {
-  const {game, context} = setup();context.AFRAME={THREE:{Vector3:class {}}};
+test('AI books disappear only after every question window has closed; solving does not duplicate books', () => {
+  const {game, world, element, context} = setup();context.AFRAME={THREE:{Vector3:class {}}};
   game.books=17;game.segmentBooks=5;game.levelBooks=[17,0,0];game.state='question';
   game.answer(null,true);
+  assert.equal(game.books,17);assert.equal(game.aiBooksLost,0);assert.equal(world.loss,undefined);
+  game.update(1.1);assert.equal(game.books,17);assert.equal(world.loss,undefined);
+  game.update(.13);assert.equal(world.loss.amount,5);assert.equal(game.books,17);assert.equal(game.state,'detecting');
+  assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
+  world.loss.fade();world.loss.commit();world.loss.complete();
   assert.equal(game.books,12);assert.equal(game.aiBooksLost,5);assert.equal(game.aiUses,1);assert.equal(game.pendingAI,true);
+  assert.equal(game.world.mode,'follow');assert.equal(game.state,'running');
   const second=setup();second.context.AFRAME={THREE:{Vector3:class {}}};
   second.game.state='question';second.game.books=8;second.game.segmentBooks=8;
   second.game.answer(second.game.currentQuestion.answer);
@@ -211,29 +240,120 @@ test('reduced motion uses a brief black fade instead of a shrinking aperture', (
 test('result statistics start at zero and count up one at a time to exact totals', () => {
   const {game,element}=setup();game.motionReduced=false;game.used=20;game.booksLost=7;game.solved=[true,true,false,false,true];
   game.showResult(false);
-  assert.equal(element('result-height').textContent,'0.0');assert.equal(element('solved-count').textContent,'0 / 5');
-  assert.equal(element('used-count').textContent,'0권');assert.equal(element('lost-count').textContent,'0권');
+  assert.equal(element('ending-message').textContent,'');assert.equal(game.endingRevealed,false);
   const entries=game.resultCounters.entries;
+  assert.equal(entries.length,2);assert.equal(entries[0].el.textContent,'0/5개');assert.equal(entries[1].el.textContent,'0권');
   for(let i=0;i<entries.length;i++){
     const entry=entries[i],time=entry.start+entry.duration*.45;
     game.update(time-game.resultCounters.elapsed);
-    const intermediate=parseFloat(element(entry.id).textContent);
-    assert.ok(intermediate>0&&intermediate<entry.target,entry.id+' has an intermediate count');
-    for(const waiting of entries.slice(i+1))assert.equal(parseFloat(element(waiting.id).textContent),0,'later statistics wait their turn');
+    const intermediate=parseFloat(entry.el.textContent);
+    assert.ok(intermediate>0&&intermediate<entry.target,'visible card has an intermediate count');
+    for(const waiting of entries.slice(i+1))assert.equal(parseFloat(waiting.el.textContent),0,'later statistics wait their turn');
     game.update(entry.start+entry.duration+.001-game.resultCounters.elapsed);
-    assert.equal(element(entry.id).textContent,entry.format(entry.target));
+    assert.equal(entry.el.textContent,entry.format(entry.target));
   }
-  assert.equal(game.resultCounters,null);assert.equal(element('result-height').textContent,'2.4');
-  assert.equal(element('solved-count').textContent,'3 / 5');assert.equal(element('used-count').textContent,'20권');assert.equal(element('lost-count').textContent,'7권');
+  assert.equal(game.resultCounters,null);assert.equal(entries[0].el.textContent,'3/5개');assert.equal(entries[1].el.textContent,'20권');
   assert.equal(game.used,20);assert.equal(game.booksLost,7,'count-up never changes actual game statistics');
+  assert.equal(game.endingRevealed,true);assert.equal(element('ending-message').textContent,game.endingMessage);
+});
+
+test('pause after AI closes the dialog cannot reopen the question before book loss', () => {
+  const {game,world,element}=setup();game.state='question';game.questionClosed=false;game.books=3;game.segmentBooks=3;game.levelBooks=[3,0,0];
+  game.answer(null,true);game.update(1.1);assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
+  game.pause();game.resume();assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
+  game.update(.13);world.loss.commit();world.loss.complete();
+  assert.equal(game.books,0);assert.equal(game.state,'running','AI leaving no books does not cause a detector defeat');
+});
+
+test('book pickup is louder and temporarily lowers background music', () => {
+  const {game}=setup();game.sound=true;let volume=0;game.tone=(frequency,duration,gain)=>volume=gain;
+  game.pickup({});assert.ok(volume>=.15);assert.equal(game.music.volume,.045);assert.ok(game.music.volume<game.musicBaseVolume);
+  game.state='question';game.update(1);assert.ok(game.music.volume>.15&&game.music.volume<=game.musicBaseVolume);
+});
+
+test('page reading uses a clear rustling sound and ducks music', () => {
+  const {game}=setup();game.sound=true;let peak=0,started=0,created=0;
+  const param={setValueAtTime(){},linearRampToValueAtTime(value){peak=value;},exponentialRampToValueAtTime(){}};
+  game.audio={currentTime:0,sampleRate:8000,destination:{},
+    createBuffer(channels,length){created++;return {getChannelData:()=>new Float32Array(length)};},
+    createBufferSource(){return {connect(){},start(){started++;},stop(){}};},
+    createBiquadFilter(){return {frequency:{},Q:{},connect(){}};},createGain(){return {gain:param,connect(){}};}
+  };
+  game.playReadingSound();game.playReadingSound();
+  assert.equal(started,2);assert.equal(created,1);assert.ok(peak>=.2);assert.equal(game.music.volume,.045);
+});
+
+test('book-destroy MP3 starts at the fade, respects mute and is stopped on restart', () => {
+  const {game,world,element}=setup(),sound=element('book-destroy-sound');game.sound=true;game.musicStarted=true;
+  game.books=5;game.hitObstacle({});assert.equal(sound.playCount,0);
+  world.loss.fade();assert.equal(sound.playCount,1);assert.equal(game.music.volume,.045);
+  game.pause();assert.equal(sound.paused,true);game.resume();assert.equal(sound.paused,false);
+  game.reset();assert.equal(sound.paused,true);assert.equal(sound.currentTime,0);assert.equal(game.bookDestroyActive,false);
+});
+
+test('ending selection passes actual statistics to editable messages and preserves failure details', () => {
+  const {game,element,context}=setup();let selection;
+  context.window.Endings={get(key,values){selection={key,values};return {title:'내 엔딩',message:'내가 수정한 마지막 문구'};}};
+  game.failureKind='detected';game.failureReason='AI 감지로 책 0권';game.used=4;game.booksLost=8;game.showResult(false);
+  assert.equal(selection.key,'detected');assert.equal(selection.values.height,'0.5');assert.equal(selection.values.booksLost,8);
+  assert.equal(element('result-title').textContent,'내 엔딩');assert.equal(element('ending-message').textContent,'내가 수정한 마지막 문구');
+  assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
+});
+
+test('shortfall text is removed below GAME OVER while scanner reasons remain visible',()=>{
+  const {game,element}=setup();game.failureKind='insufficientBooks';game.failureReason='정상까지 책 52권 부족';game.showResult(false);
+  assert.equal(element('result-reason').hidden,true);assert.equal(element('result-reason').textContent,'');
+  game.failureKind='detected';game.failureReason='AI 감지로 탈락';game.showResult(false);
+  assert.equal(element('result-reason').hidden,false);assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
+});
+
+test('scanner defeat shows three summary cards and normal endings switch to two cards',()=>{
+  const {game,element}=setup();game.motionReduced=false;game.failureKind='detected';game.used=12;game.booksLost=7;game.solved=[true,true,false,false,false];
+  game.showResult(false);
+  assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.equal(game.resultCounters,null);
+  for(const id of ['result-height','solved-count','used-count','lost-count'])assert.equal(element(id).textContent,'');
+  assert.equal(game.endingRevealed,true);assert.ok(element('ending-message').textContent);
+  assert.ok(!element('live-status').textContent.includes('최종 높이'),'spoken result omits the legacy height statistics');
+  game.failureKind='insufficientBooks';game.showResult(false);
+  assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.notEqual(game.resultCounters,null);
+  assert.equal(element('result-summary').children.length,2);
+  game.showResult(true);assert.equal(element('result-summary').hidden,false);assert.equal(element('result-summary').children.length,2);
+});
+
+test('scanner summary replaces the three example numbers with actual run totals',()=>{
+  const {game,element}=setup();game.failureKind='detected';game.aiUses=2;game.aiBooksLost=12;game.booksLost=8;
+  game.showResult(false);
+  assert.equal(element('result-title').textContent,'GAME OVER');
+  const cards=element('result-summary').children;assert.equal(cards.length,3);
+  assert.deepEqual(cards.map(card=>card.children.map(child=>child.textContent)),[['AI로 넘긴 문제','2개'],['사라진 책','20권'],['늘어난 스캐너','2개']]);
+  assert.equal(element('result-summary').hidden,false);assert.equal(element('result-reason').textContent,'결국 스캐너에 감지되어 탈락했습니다.');
+  assert.equal(element('result-height-block').hidden,true);assert.equal(element('result-stats').hidden,true);assert.equal(game.resultCounters,null);
+});
+
+test('each stair crack reuses a bounded voice pool and stops on mute or restart',()=>{
+  const {game}=setup();game.sound=true;game.musicStarted=true;
+  for(let i=0;i<14;i++)game.playStairBreak(i,14);
+  assert.equal(game.stairBreakVoices.length,6);assert.equal(game.stairBreakVoices.reduce((n,v)=>n+v.playCount,0),14);
+  assert.ok(game.stairBreakVoices.every(v=>v.volume>0&&v.volume<.3));
+  game.sound=false;game.syncMusic();assert.ok(game.stairBreakVoices.every(v=>v.paused));
+  game.playStairBreak(15,14);assert.equal(game.stairBreakVoices.reduce((n,v)=>n+v.playCount,0),14);
+  game.reset();assert.ok(game.stairBreakVoices.every(v=>v.paused&&v.currentTime===0));
 });
 
 test('reduced motion shows final values immediately and restart cancels pending counts', () => {
   const {game,element}=setup();game.used=10;game.booksLost=0;game.showResult(false);
-  assert.equal(element('result-height').textContent,'1.2');assert.equal(element('used-count').textContent,'10권');assert.equal(game.resultCounters,null);
+  assert.equal(element('result-summary').children[1].children[1].textContent,'10권');assert.equal(game.resultCounters,null);
   game.motionReduced=false;game.showResult(false);game.update(.8);assert.notEqual(game.resultCounters,null);
   game.reset();assert.equal(game.resultCounters,null);assert.equal(game.resultPending,false);
   game.state='menu';const count=element('result-height').textContent;game.update(10);assert.equal(element('result-height').textContent,count);
   game.state='ending';game.queueResult(false);game.reset();game.state='menu';game.update(10);
   assert.equal(game.state,'menu');assert.equal(element('result').hidden,true,'a previous ending cannot reopen the result after restart');
+});
+
+test('milestone ending uses the reached stair marker and the actual solved and built totals',()=>{
+  const {game,element}=setup();game.used=28;game.solved=[true,true,false,true,false];game.failureKind='insufficientBooks';game.showResult(false);
+  assert.equal(element('result-title').textContent,'×2 도달!');
+  assert.deepEqual(element('result-summary').children.map(card=>card.children.map(child=>child.textContent)),[['직접 푼 문제','3/5개'],['쌓은 책','28권']]);
+  assert.equal(element('ending-message').textContent,'답은 AI도 줄 수 있지만, 실력은 나만 쌓을 수 있습니다.');
+  game.used=60;game.solved=[true,true,true,true,true];game.showResult(true);assert.equal(element('result-title').textContent,'×5 도달!');
 });
