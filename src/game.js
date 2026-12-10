@@ -16,6 +16,7 @@
       this.resultFireworks=window.ResultFireworks?new window.ResultFireworks($('result-fireworks')):null;
       this.music=$('background-music');this.musicBaseVolume=.16;this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;this.musicStarted=false;
       this.gameOverSound=$('game-over-sound');this.gameOverSound.volume=.8;this.gameOverPlayed=false;
+      this.gameWinSound=$('game-win-sound');this.gameWinSound.volume=.8;this.gameWinPlayed=false;
       this.alertSound=$('alert-sound');this.alertSound.volume=.75;this.alertActive=false;this.alertTimer=null;
       this.alertSound.addEventListener('timeupdate',()=>{if(this.alertSound.currentTime>=1)this.stopAlert();});
       this.alertSound.addEventListener('ended',()=>this.stopAlert());
@@ -97,6 +98,7 @@
       this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();
       this.music.pause();this.music.currentTime=0;
       this.gameOverSound.pause();this.gameOverSound.currentTime=0;this.gameOverPlayed=false;
+      this.gameWinSound.pause();this.gameWinSound.currentTime=0;this.gameWinPlayed=false;
       this.stopAlert();this.alertSound.currentTime=0;
       this.bookDestroySound.pause();this.bookDestroySound.currentTime=0;this.bookDestroyActive=false;
       this.stairBreakVoices.forEach(voice=>{voice.pause();voice.currentTime=0;});this.stairBreakVoice=0;
@@ -308,6 +310,7 @@
     finish(){
       if(this.state!=='climbing')return;this.state='ending';$('climb-controls').hidden=true;$('pause-button').disabled=true;
       const success=this.used>=COURSE.requiredBooks;
+      if(success)this.playGameWin();
       if(!success)this.failureKind='insufficientBooks';
       if(!success)this.failureReason=`정상까지 책 ${COURSE.requiredBooks-this.used}권 부족 · ${this.used} / ${COURSE.requiredBooks}계단`;
       $('ending-notice').textContent=success?'정상 도달!':'책이 부족해요!';$('ending-notice').hidden=false;
@@ -387,7 +390,6 @@
         $('result-reason').textContent=reason;$('result-reason').hidden=!reason;
         $('result-mark').style.color=failed?'#ff718a':'#ffe13f';
         $('play-again-button').focus({preventScroll:true});this.announce(`${ending.title}. ${summary}. ${reason}`);
-        if(success){this.tone(784,.2);this.after(.2,()=>this.tone(1047,.35));}
     }
     clearResultCounters(){
       this.resultCounters?.entries.forEach(entry=>entry.el.classList.remove('counting'));
@@ -499,18 +501,25 @@
       if(this.alertSound.currentTime>1)this.alertSound.currentTime=1;
     }
     playGameOver(){
-      if(this.gameOverPlayed)return;
+      if(this.gameOverPlayed||this.gameWinPlayed)return;
       this.gameOverPlayed=true;this.gameOverSound.currentTime=0;this.syncMusic();
+    }
+    playGameWin(){
+      if(this.gameWinPlayed||this.gameOverPlayed)return;
+      this.gameWinPlayed=true;this.gameWinSound.currentTime=0;this.syncMusic();
     }
     syncMusic(){
       const audible=this.sound&&this.musicStarted&&!document.hidden&&this.state!=='paused';
       if(!audible)this.stairBreakVoices.forEach(voice=>voice.pause());
-      if(audible&&!this.gameOverPlayed&&this.state!=='loading'){
+      if(audible&&!this.gameOverPlayed&&!this.gameWinPlayed&&this.state!=='loading'){
         if(this.music.paused)this.music.play().catch(()=>{});
       }else this.music.pause();
       if(audible&&this.gameOverPlayed&&!this.gameOverSound.ended){
         if(this.gameOverSound.paused)this.gameOverSound.play().catch(()=>{});
       }else this.gameOverSound.pause();
+      if(audible&&this.gameWinPlayed&&!this.gameWinSound.ended){
+        if(this.gameWinSound.paused)this.gameWinSound.play().catch(()=>{});
+      }else this.gameWinSound.pause();
       clearTimeout(this.alertTimer);this.alertTimer=null;
       if(this.alertActive&&this.alertSound.currentTime>=1)this.stopAlert();
       if(audible&&this.alertActive&&!this.alertSound.ended){

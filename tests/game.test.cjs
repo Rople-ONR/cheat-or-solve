@@ -241,6 +241,26 @@ test('stair failure waits for the actual fall to play game-over audio; success s
   assert.equal(success.element('game-over-sound').playCount,0);assert.equal(success.game.gameOverPlayed,false);
 });
 
+test('summit arrival replaces background music with game_win once and reset clears it',()=>{
+  const {game,world,element}=setup(),win=element('game-win-sound'),music=element('background-music');
+  game.sound=true;game.musicStarted=true;game.state='climbing';game.used=60;music.paused=false;
+  world.finish=()=>{};game.finish();
+  assert.equal(music.paused,true);assert.equal(win.playCount,1);assert.equal(win.currentTime,0);
+  game.playGameWin();game.syncMusic();game.playGameOver();assert.equal(win.playCount,1);assert.equal(game.gameOverPlayed,false);
+  win.ended=true;win.paused=true;game.syncMusic();assert.equal(win.playCount,1);assert.equal(music.paused,true,'music stays stopped after victory clip ends');
+  game.reset();assert.equal(game.gameWinPlayed,false);assert.equal(win.paused,true);assert.equal(win.currentTime,0);
+  game.state='running';game.syncMusic();assert.equal(music.paused,false);
+});
+
+test('victory clip respects mute and resumes at its current position after tab hiding',()=>{
+  const {game,element,context}=setup(),win=element('game-win-sound');
+  game.musicStarted=true;game.sound=false;game.playGameWin();assert.equal(win.playCount,0);
+  game.sound=true;game.syncMusic();assert.equal(win.playCount,1);
+  win.currentTime=.4;context.document.hidden=true;game.syncMusic();assert.equal(win.paused,true);
+  context.document.hidden=false;game.syncMusic();assert.equal(win.paused,false);assert.equal(win.currentTime,.4);
+  game.sound=false;game.syncMusic();assert.equal(win.paused,true);
+});
+
 test('school gate opens only after the last question in a stage', () => {
   const {game, world} = setup();
   game.completeGate();assert.equal(game.stage,0);assert.equal(world.openedStage,undefined);
