@@ -328,7 +328,7 @@ test('scanner alert stops after one second and pause resumes only the remaining 
 test('game-over iris closes before the result is revealed', () => {
   const {game,element}=setup();game.motionReduced=false;game.state='ending';element('result').hidden=true;
   game.queueResult(false);game.queueResult(false);
-  assert.equal(element('fail-video').hidden,false,'fall ending video plays first');element('fail-video-player').onended();
+  assert.equal(element('fail-video').hidden,false,'fall ending video plays first');element('fail-video-skip').onclick();
   assert.equal(game.jobs.length,1,'the transition is queued only once');
   const opening=element('game-over-iris-opening'),radius=()=>Number(opening.getAttribute('r'));
   const initial=radius();assert.ok(initial>Math.hypot(1440,900)/2,'initial opening covers the complete viewport');
@@ -338,14 +338,22 @@ test('game-over iris closes before the result is revealed', () => {
   assert.equal(radius(),0);assert.equal(element('game-over-iris').hidden,false,'results sit above a fully black background');
 });
 
-test('success uses the existing ending hold without an iris and restart clears blackout', () => {
-  const {game,element}=setup();game.motionReduced=false;game.reset();game.state='ending';
-  game.queueResult(true);assert.equal(element('success-video').hidden,false,'success video plays first');element('success-video-player').onended();assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);
-  game.update(.29);assert.equal(game.state,'ending');game.update(.02);assert.equal(game.state,'result');
-  game.reset();game.state='ending';game.queueResult(false);element('fail-video-player').onended();game.update(.5);assert.notEqual(game.gameOverIris,null);
-  game.reset();game.state='menu';game.update(3);
-  assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);assert.equal(game.state,'menu');
-});
+for(const [name,success] of [['success',true],['fail',false]]){
+  test(name+' holds the final video frame behind the result until restart',()=>{
+    const {game,element}=setup();game.motionReduced=false;game.reset();game.state='ending';
+    const video=element(name+'-video-player'),wrapper=element(name+'-video');
+    game.queueResult(success);assert.equal(wrapper.hidden,false);
+    video.currentTime=8;video.onended();
+    assert.equal(video.paused,true);assert.equal(video.currentTime,8);
+    assert.equal(element(name+'-video-skip').hidden,true);
+    assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);
+    game.update(.29);assert.equal(game.state,'ending');
+    game.update(.02);assert.equal(game.state,'result');
+    assert.equal(wrapper.hidden,false);assert.equal(element('game-over-iris').hidden,true);
+    assert.equal(element('result').hidden,false);
+    game.reset();assert.equal(wrapper.hidden,true);
+  });
+}
 
 test('reduced motion uses a brief black fade instead of a shrinking aperture', () => {
   const {game,element}=setup();game.state='ending';game.queueResult(false);game.update(.04);

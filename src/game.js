@@ -376,18 +376,28 @@
       const wrap=$(`${name}-video`),video=$(`${name}-video-player`),skip=$(`${name}-video-skip`);
       if(!wrap||!video){done();return;}
       let finished=false;
-      const next=()=>{if(finished)return;finished=true;video.onended=video.onerror=null;if(skip)skip.onclick=null;video.pause();done();};
+      const next=(completed=false)=>{
+        if(finished||video.onended!==onEnded)return;
+        finished=true;
+        video.onended=video.onerror=null;
+        if(skip)skip.onclick=null;
+        video.pause();
+        done(completed);
+      };
+      const onEnded=()=>next(true);
+      const onInterrupted=()=>next();
       if(name!=='fail')video.muted=!this.sound;
       video.currentTime=0;wrap.hidden=false;void wrap.offsetWidth;wrap.classList.add('visible');
-      video.onended=next;video.onerror=next;if(skip)skip.onclick=next;
+      video.onended=onEnded;video.onerror=onInterrupted;
+      if(skip){skip.hidden=false;skip.onclick=onInterrupted;}
       const playing=video.play();
-      if(playing?.catch)playing.catch(()=>{video.muted=true;const retry=video.play();if(retry?.catch)retry.catch(()=>{/* [추가] 자동재생이 완전히 막히면 건너뛰지 말고 '눌러서 보기' 표시 */if(name!=='intro'){next();return;}wrap.classList.add('needs-tap');wrap.addEventListener('pointerdown',()=>{wrap.classList.remove('needs-tap');video.muted=!this.sound;const again=video.play();if(again?.catch)again.catch(next);},{once:true});});});
+      if(playing?.catch)playing.catch(()=>{if(video.onended!==onEnded)return;video.muted=true;const retry=video.play();if(retry?.catch)retry.catch(()=>{if(video.onended!==onEnded)return;/* [추가] 자동재생이 완전히 막히면 건너뛰지 말고 '눌러서 보기' 표시 */if(name!=='intro'){next();return;}wrap.classList.add('needs-tap');wrap.addEventListener('pointerdown',()=>{wrap.classList.remove('needs-tap');video.muted=!this.sound;const again=video.play();if(again?.catch)again.catch(onInterrupted);},{once:true});});});
     }
     hideStoryVideos(){
       for(const name of ['intro','success','fail']){
         const wrap=$(`${name}-video`),video=$(`${name}-video-player`),skip=$(`${name}-video-skip`);
         if(video){video.pause?.();video.onended=video.onerror=null;}if(skip)skip.onclick=null;
-        if(wrap){wrap.classList.remove('visible');wrap.hidden=true;}
+        if(wrap){wrap.classList.remove('visible','holding-frame');wrap.hidden=true;}
       }
     }
     // [추가] 로딩 완료 → 시작 스토리 영상 → 원래 메뉴(로고 + 시작하기)로 이어짐
@@ -402,13 +412,22 @@
         this.state='menu';$('menu').hidden=false;this.pop($('menu'));$('start-button').focus({preventScroll:true});
       });
     }
-    // [추가] 엔딩 영상 → (실패면 아이리스) → 결과 화면
     playEndingVideo(success){
       $('hud').hidden=true;$('ending-notice').hidden=true;
-      this.playStoryVideo(success?'success':'fail',()=>{
+      const name=success?'success':'fail';
+      this.playStoryVideo(name,holdFrame=>{
         if(this.state!=='ending'){this.hideStoryVideos();return;}
-        if(!success)this.beginGameOverIris();
-        this.after(success?.3:1.35,()=>{this.resultPending=false;this.hideStoryVideos();if(this.state==='ending')this.showResult(success);});
+        if(holdFrame){
+          $(name+'-video').classList.add('holding-frame');
+          $(name+'-video-skip').hidden=true;
+        }
+        const closeIris=!success&&!holdFrame;
+        if(closeIris)this.beginGameOverIris();
+        this.after(closeIris?1.35:.3,()=>{
+          this.resultPending=false;
+          if(!holdFrame)this.hideStoryVideos();
+          if(this.state==='ending')this.showResult(success,holdFrame);
+        });
       });
     }
     clearGameOverIris(){
@@ -432,10 +451,12 @@
         $('game-over-iris-opening').setAttribute('r',String(Math.hypot(width,height)*.51*(1-eased)));
       }
     }
-    showResult(success){
-        this.state='result';this.resultPending=false;$('hud').hidden=true;$('pause-button').disabled=false;$('result').hidden=false;
+    showResult(success,overEndingVideo=false){
+        const result=$('result');
+        result.classList.toggle('over-ending-video',overEndingVideo);
+        this.state='result';this.resultPending=false;$('hud').hidden=true;$('pause-button').disabled=false;result.hidden=false;
         this.clearGameOverIris();
-        if(!success)$('game-over-iris').hidden=false;
+        if(!success&&!overEndingVideo)$('game-over-iris').hidden=false;
         this.resultFireworks?.reset();
         if(success&&!this.motionReduced)this.resultFireworks?.start();
         $('ending-notice').hidden=true;$('detection-notice').hidden=true;
