@@ -9,6 +9,7 @@
   <link rel="icon" href="assets/image/bookImg.png">
   <link rel="stylesheet" href="src/styles.css">
   <link rel="stylesheet" href="src/banner.css">
+  <link rel="stylesheet" href="src/study.css">
   <script src="assets/vendor/aframe.min.js"></script>
   <script src="src/course.js" defer></script>
   <script src="src/hazards.js" defer></script>
@@ -40,6 +41,7 @@
     <audio id="background-music" src="assets/sound/backgroundMusic.mp3" loop preload="metadata"></audio>
     <audio id="game-over-sound" src="assets/sound/game_over.mp3" preload="auto"></audio>
     <audio id="game-win-sound" src="assets/sound/game_win.mp3" preload="auto"></audio>
+    <audio id="camera-sound" src="assets/sound/camera.mp3" preload="auto"></audio>
     <audio id="alert-sound" src="assets/sound/alert.mp3" preload="auto"></audio>
     <audio id="book-destroy-sound" src="assets/sound/book_destroy.mp3" preload="auto"></audio>
     <audio id="stair-break-sound" src="assets/sound/stair_break.wav" preload="auto"></audio>
@@ -93,17 +95,36 @@
     </div>
 
     <div id="modal-layer" class="modal-layer" hidden>
-      <section id="question-panel" class="question-panel" hidden role="dialog" aria-modal="true" aria-labelledby="question-heading">
-        <div id="question-card" class="question-card">
-          <img id="question-frame" class="question-frame" src="assets/image/lv1problem.png" alt="">
-          <img id="correct-badge" class="correct-badge" src="assets/image/correct_lv1.png" alt="정답" hidden>
-          <h1 id="question-heading">답을 구하시오</h1>
-          <span id="question-progress" class="question-progress" aria-label="현재 문제">1 / 2</span>
-          <div id="equation" class="equation"></div>
-          <p id="answer-status" class="answer-status" aria-live="polite"></p>
-          <div id="answer-options" class="answer-options"></div>
+      <section id="question-panel" class="study-view" hidden role="dialog" aria-modal="true" aria-labelledby="question-heading">
+        <div id="study-surface" class="study-surface">
+          <article class="study-paper">
+            <span id="question-progress" class="study-progress"></span>
+            <h1 id="question-heading">답을 구하시오</h1>
+            <div id="equation" class="study-equation"></div>
+            <div id="answer-options" class="study-options"></div>
+            <template id="study-write-template">
+              <span class="study-write" aria-hidden="true">
+                <span class="study-answer-circle"></span>
+                <span class="study-writing-hand">
+                  <span class="study-writing-sleeve"></span>
+                  <span class="study-writing-palm"></span>
+                  <span class="study-pencil"></span>
+                  <span class="study-writing-thumb"></span>
+                </span>
+              </span>
+            </template>
+            <p id="answer-status" class="study-status" role="status"></p>
+            <span class="study-scan-beam" aria-hidden="true"></span>
+          </article>
+          <div id="ai-action" class="study-phone">
+            <span class="study-scan-hand" aria-hidden="true"></span>
+            <button id="ai-button" class="study-phone-button" type="button" aria-label="AI로 풀기">
+              <span class="study-phone-speaker" aria-hidden="true"></span>
+              <img class="study-phone-logo" src="assets/image/phone-ai-logo.png" width="248" height="272" alt="" draggable="false">
+              <span class="study-phone-hint" aria-hidden="true">AI로 풀기</span>
+            </button>
+          </div>
         </div>
-        <div id="ai-action" class="ai-action"><button id="ai-button" class="ai-button"><span class="ai-sparkle" aria-hidden="true">✦</span>AI로 넘기기</button></div>
       </section>
 
       <section id="pause-panel" class="dialog-card" hidden role="dialog" aria-modal="true" aria-labelledby="pause-heading">
@@ -116,6 +137,19 @@
 
     <div id="climb-controls" class="climb-controls" hidden>
       <div class="height-display"><span id="height-value">0.0</span><small>m</small></div>
+    </div>
+    <!-- [추가] 스토리 영상: 시작 / 성공 엔딩 / 실패(추락) 엔딩 -->
+    <div id="intro-video" class="story-video" hidden aria-hidden="true">
+      <video id="intro-video-player" src="assets/video/intro.mp4" playsinline preload="auto"></video>
+      <button id="intro-video-skip" class="small-button skip-video" type="button">건너뛰기</button>
+    </div>
+    <div id="success-video" class="story-video" hidden aria-hidden="true">
+      <video id="success-video-player" src="assets/video/success_climb.mp4" playsinline preload="auto"></video>
+      <button id="success-video-skip" class="small-button skip-video" type="button">건너뛰기</button>
+    </div>
+    <div id="fail-video" class="story-video" hidden aria-hidden="true">
+      <video id="fail-video-player" src="assets/video/fail_fall.mp4" muted playsinline preload="auto"></video>
+      <button id="fail-video-skip" class="small-button skip-video" type="button">건너뛰기</button>
     </div>
     <div id="game-over-iris" class="game-over-iris" hidden aria-hidden="true">
       <svg width="100%" height="100%" focusable="false" aria-hidden="true">

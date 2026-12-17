@@ -3,6 +3,8 @@
   const $=id=>document.getElementById(id);
   const QUIZ=window.Quiz;
   const COURSE=window.Course;
+  const SCAN_DURATION=1.7;
+  const WRITE_DURATION=.72;
 
   class Game {
     constructor(){
@@ -20,6 +22,7 @@
       this.alertSound=$('alert-sound');this.alertSound.volume=.75;this.alertActive=false;this.alertTimer=null;
       this.alertSound.addEventListener('timeupdate',()=>{if(this.alertSound.currentTime>=1)this.stopAlert();});
       this.alertSound.addEventListener('ended',()=>this.stopAlert());
+      this.cameraSound=$('camera-sound');this.cameraSound.volume=.8;this.cameraSoundActive=false;
       this.bookDestroySound=$('book-destroy-sound');this.bookDestroySound.volume=.9;this.bookDestroyActive=false;
       this.stairBreakSound=$('stair-break-sound');this.stairBreakVoices=[];this.stairBreakVoice=0;
       this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;
@@ -41,6 +44,7 @@
       if(!this.world||!this.world.modelReady||!this.world.bookModelReady||!this.world.hazards.modelReady||this.state!=='loading')return;
       clearTimeout(this.loadTimeout);$('loading-fill').style.width='100%';
       this.state='menu';$('menu').hidden=false;
+      this.playIntro();/* [추가] 시작 스토리 영상 → 끝나면 원래 메뉴 화면 */
       $('loading').animate([{opacity:1},{opacity:0}],{duration:this.motionReduced?0:350,fill:'forwards'}).finished.then(()=>$('loading').hidden=true);
       this.announce('게임 준비 완료');
     }
@@ -94,15 +98,17 @@
     }
     reset(){
       this.resultFireworks?.reset();
-      this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();
+      this.clearResultCounters();this.resultPending=false;this.clearGameOverIris();this.hideStoryVideos();/* [추가] */
       this.music.pause();this.music.currentTime=0;
       this.gameOverSound.pause();this.gameOverSound.currentTime=0;this.gameOverPlayed=false;
       this.gameWinSound.pause();this.gameWinSound.currentTime=0;this.gameWinPlayed=false;
       this.stopAlert();this.alertSound.currentTime=0;
+      this.cameraSound.pause();this.cameraSound.currentTime=0;this.cameraSoundActive=false;
       this.bookDestroySound.pause();this.bookDestroySound.currentTime=0;this.bookDestroyActive=false;
       this.stairBreakVoices.forEach(voice=>{voice.pause();voice.currentTime=0;});this.stairBreakVoice=0;
       this.musicDuckUntil=0;this.music.volume=this.musicBaseVolume;
-      this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;
+      this.endingMessage='';this.endingRevealed=false;this.failureKind='insufficientBooks';this.questionClosed=true;this.studyEntering=false;
+      $('question-panel').classList.remove('scanning','is-paused');
       $('ending-message').textContent='';$('ending-message').classList.remove('revealed');
       this.invulnerableUntil=0;this.booksLost=0;
       this.aiUses=0;this.aiBooksLost=0;this.pendingAI=false;this.gateRewards=Array(QUIZ.totalQuestions).fill(null);this.failureReason='';
@@ -210,43 +216,79 @@
     }
     openQuestion(){
       this.questionClosed=false;
-      this.state='question';this.drag=null;this.world.animateCharacter('Walking',false);this.world.player.rotation.z=0;
-      this.world.beginStudy(this.stage,this.questionIndex);
-      this.playReadingSound();
-      const q=this.currentQuestion;$('question-panel').style.setProperty('--level',q.color);
+      this.state='question';this.drag=null;this.keys={};this.studyEntering=true;
+      const panel=$('question-panel'),q=this.currentQuestion;
+      panel.hidden=true;panel.classList.remove('scanning');panel.style.setProperty('--level',q.color);
       $('question-progress').textContent=`${this.questionIndex+1} / ${QUIZ.questionsPerLevel[this.stage]}`;
       $('question-progress').setAttribute('aria-label',`${this.stage+1}레벨 ${this.questionIndex+1}번째 게이트 / 총 ${QUIZ.questionsPerLevel[this.stage]}게이트`);
-      $('question-frame').src='assets/image/'+q.frame;$('correct-badge').src='assets/image/'+q.badge;$('correct-badge').hidden=true;
       $('equation').innerHTML=q.displayExpression+' = <span>?</span>';$('answer-status').textContent='';
       $('answer-options').replaceChildren(...q.options.map(value=>{const b=document.createElement('button');b.className='answer-button';if(String(value).length>3)b.classList.add('long-answer');b.textContent=value;b.dataset.answer=value;b.setAttribute('aria-label',`${value} 선택`);return b;}));
-      $('ai-action').classList.remove('leaving');$('ai-action').hidden=false;$('ai-button').disabled=false;$('ai-button').innerHTML='<span class="ai-sparkle" aria-hidden="true">✦</span>AI로 넘기기';
-      $('modal-layer').hidden=false;$('question-panel').hidden=false;$('pause-panel').hidden=true;
-      $('banner').hidden=true;this.tone(523,.13);$('answer-options').firstChild.focus({preventScroll:true});this.announce(`${this.stage+1}레벨 ${this.questionIndex+1}번째 문제. ${q.spokenExpression}.`);
-    }
-    hideAIAction(){
-      if(this.motionReduced){$('ai-action').hidden=true;return;}
-      $('ai-action').classList.add('leaving');
-      this.after(.3,()=>{$('ai-action').hidden=true;});
+      $('ai-button').disabled=false;
+      $('swipe-tutorial').hidden=true;$('banner').hidden=true;
+      this.world.beginStudy(this.stage,this.questionIndex,()=>{
+        this.studyEntering=false;
+        $('modal-layer').hidden=false;panel.hidden=false;$('pause-panel').hidden=true;
+        this.playReadingSound();this.tone(523,.13);
+        $('answer-options').firstChild.focus({preventScroll:true});
+        this.announce(`${this.stage+1}레벨 ${this.questionIndex+1}번째 문제. ${q.spokenExpression}.`);
+      });
     }
     answer(value,ai=false){
-      if(this.state!=='question')return;const q=this.currentQuestion,pendingLoss=ai?this.segmentBooks:0;
-      if(!ai&&value!==q.answer){
-        const b=[...$('answer-options').children].find(el=>Number(el.dataset.answer)===value);
-        if(b){b.classList.remove('wrong');void b.offsetWidth;b.classList.add('wrong');}
-        $('answer-status').textContent='다시 생각해 보세요';this.tone(185,.14);this.announce('다시 생각해 보세요');return;
-      }
-      this.state='resolving';this.solved[COURSE.checkpointIndex(this.stage,this.questionIndex)]=!ai;
-      [...$('answer-options').children].forEach(b=>{b.disabled=true;b.classList.toggle('selected',Number(b.dataset.answer)===q.answer);b.classList.toggle('dimmed',Number(b.dataset.answer)!==q.answer);});
+      if(this.state!=='question'||this.studyEntering)return;
+      const options=[...$('answer-options').children];
+      const selected=options.find(button=>Number(button.dataset.answer)===value);
+      if(!ai&&!this.currentQuestion.options.includes(value))return;
+      this.state='resolving';
+      options.forEach(button=>{button.disabled=true;button.classList.remove('wrong');});
       $('ai-button').disabled=true;
+      $('answer-options').querySelector('.study-write')?.remove();
+      if(!ai&&selected){
+        selected.append($('study-write-template').content.cloneNode(true));
+        $('answer-status').textContent='';
+        if(!this.motionReduced){
+          this.after(WRITE_DURATION,()=>this.gradeAnswer(value,ai,options,selected));
+          return;
+        }
+      }
+      this.gradeAnswer(value,ai,options,selected);
+    }
+    gradeAnswer(value,ai,options,selected){
+      const q=this.currentQuestion,pendingLoss=ai?this.segmentBooks:0;
+      if(!ai&&value!==q.answer){
+        this.state='question';
+        options.forEach(button=>{button.disabled=false;});
+        $('ai-button').disabled=false;
+        selected?.classList.add('wrong');
+        selected?.focus({preventScroll:true});
+        $('answer-status').textContent='다시 생각해 보세요';this.tone(185,.14);this.announce('다시 생각해 보세요');
+        return;
+      }
+      this.solved[COURSE.checkpointIndex(this.stage,this.questionIndex)]=!ai;
+      const revealAnswer=()=>{
+        $('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';
+        options.forEach(button=>{
+          const correct=Number(button.dataset.answer)===q.answer;
+          button.classList.toggle('selected',correct);
+          button.classList.toggle('dimmed',!correct);
+        });
+      };
       if(ai){
         this.gateRewards[COURSE.checkpointIndex(this.stage,this.questionIndex)]=0;this.aiUses++;this.pendingAI=true;
-        $('ai-button').textContent='AI가 해결하는 중';this.after(.65,()=>{$('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='';this.hideAIAction();this.tone(440,.12);});
+        const panel=$('question-panel');
+        panel.style.setProperty('--study-scan-duration',SCAN_DURATION+'s');
+        panel.classList.add('scanning');
+        $('answer-status').textContent='문제지를 스캔하는 중';
+        this.after(SCAN_DURATION*.32,()=>{
+          this.cameraSound.currentTime=0;this.cameraSoundActive=true;this.syncMusic();
+        });
+        this.after(SCAN_DURATION*.73,()=>{revealAnswer();$('answer-status').textContent='AI로 건너뛰기';this.tone(440,.12);});
       }else{
-        $('equation').innerHTML=q.displayExpression+' = <span>'+q.answer+'</span>';$('answer-status').textContent='정답!';$('correct-badge').hidden=false;this.hideAIAction();
+        revealAnswer();$('answer-status').textContent='정답!';
         const reward=this.segmentBooks;this.gateRewards[COURSE.checkpointIndex(this.stage,this.questionIndex)]=reward;this.world.burst(this.world.player.position.clone().add(new AFRAME.THREE.Vector3(0,1.5,.3)),'#95f552',24);
         this.tone(659,.13);this.after(.13,()=>this.tone(784,.13));this.after(.26,()=>this.tone(1047,.2));this.announce(`정답. 이 구간에서 모은 책 ${reward}권을 지켰습니다.`);
       }
-      this.after(ai?1.1:1.45,()=>{
+      this.after(ai?SCAN_DURATION+.05:1.45,()=>{
+        if(ai){this.cameraSoundActive=false;this.cameraSound.pause();}
         this.questionClosed=true;
         $('modal-layer').hidden=true;$('question-panel').hidden=true;
         const continueRun=()=>{
@@ -280,15 +322,17 @@
     pause(){
       if(!['running','finalrun','question','climbing','ready','resolving','detecting'].includes(this.state))return;
       $('banner').classList.add('is-paused');
+      $('question-panel').classList.add('is-paused');
       this.previousState=this.state;this.previousFocus=document.activeElement;this.state='paused';this.syncMusic();this.keys={};this.drag=null;
       $('swipe-tutorial').classList.add('is-paused');
-      $('question-panel').hidden=true;$('modal-layer').hidden=false;$('pause-panel').hidden=false;$('resume-button').focus({preventScroll:true});
+      $('modal-layer').hidden=false;$('pause-panel').hidden=false;$('resume-button').focus({preventScroll:true});
     }
     resume(){
       if(this.state!=='paused')return;this.unlockAudio();this.state=this.previousState;this.syncMusic();$('pause-panel').hidden=true;
       $('banner').classList.remove('is-paused');
+      $('question-panel').classList.remove('is-paused');
       $('swipe-tutorial').classList.remove('is-paused');
-      if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.world.studyLeaving){$('question-panel').hidden=false;}
+      if(['question','resolving'].includes(this.state)&&!this.questionClosed&&!this.studyEntering&&!this.world.studyLeaving){$('question-panel').hidden=false;}
       else $('modal-layer').hidden=true;
       this.previousFocus?.focus({preventScroll:true});
     }
@@ -320,9 +364,51 @@
     queueResult(success){
       if(this.state!=='ending'||this.resultPending)return;
       this.resultPending=true;
+      // [추가] 성공 → 성공 영상 → 결과 / 책 부족 추락 → 추락 영상 → GAME OVER
+      if(!this.motionReduced&&(success||this.failureKind==='insufficientBooks')){this.playEndingVideo(success);return;}
       if(!success)this.beginGameOverIris();
       this.after(this.motionReduced?.1:success?.8:1.35,()=>{
         this.resultPending=false;if(this.state==='ending')this.showResult(success);
+      });
+    }
+    // [추가] 스토리 영상 공통 재생. 끝나거나 건너뛰면 done() 한 번만 호출
+    playStoryVideo(name,done){
+      const wrap=$(`${name}-video`),video=$(`${name}-video-player`),skip=$(`${name}-video-skip`);
+      if(!wrap||!video){done();return;}
+      let finished=false;
+      const next=()=>{if(finished)return;finished=true;video.onended=video.onerror=null;if(skip)skip.onclick=null;video.pause();done();};
+      if(name!=='fail')video.muted=!this.sound;
+      video.currentTime=0;wrap.hidden=false;void wrap.offsetWidth;wrap.classList.add('visible');
+      video.onended=next;video.onerror=next;if(skip)skip.onclick=next;
+      const playing=video.play();
+      if(playing?.catch)playing.catch(()=>{video.muted=true;const retry=video.play();if(retry?.catch)retry.catch(()=>{/* [추가] 자동재생이 완전히 막히면 건너뛰지 말고 '눌러서 보기' 표시 */if(name!=='intro'){next();return;}wrap.classList.add('needs-tap');wrap.addEventListener('pointerdown',()=>{wrap.classList.remove('needs-tap');video.muted=!this.sound;const again=video.play();if(again?.catch)again.catch(next);},{once:true});});});
+    }
+    hideStoryVideos(){
+      for(const name of ['intro','success','fail']){
+        const wrap=$(`${name}-video`),video=$(`${name}-video-player`),skip=$(`${name}-video-skip`);
+        if(video){video.pause?.();video.onended=video.onerror=null;}if(skip)skip.onclick=null;
+        if(wrap){wrap.classList.remove('visible');wrap.hidden=true;}
+      }
+    }
+    // [추가] 로딩 완료 → 시작 스토리 영상 → 원래 메뉴(로고 + 시작하기)로 이어짐
+    playIntro(){
+      if(!$('intro-video'))return;
+      this.state='intro';$('menu').hidden=true;
+      const video=$('intro-video-player');
+      // 브라우저가 소리 있는 자동재생을 막으면 음소거로 재생 → 화면을 한 번 누르면 소리 켜짐
+      video.addEventListener('pointerdown',()=>{if(this.sound)video.muted=false;},{once:true});
+      this.playStoryVideo('intro',()=>{
+        this.hideStoryVideos();if(this.state!=='intro')return;
+        this.state='menu';$('menu').hidden=false;this.pop($('menu'));$('start-button').focus({preventScroll:true});
+      });
+    }
+    // [추가] 엔딩 영상 → (실패면 아이리스) → 결과 화면
+    playEndingVideo(success){
+      $('hud').hidden=true;$('ending-notice').hidden=true;
+      this.playStoryVideo(success?'success':'fail',()=>{
+        if(this.state!=='ending'){this.hideStoryVideos();return;}
+        if(!success)this.beginGameOverIris();
+        this.after(success?.3:1.35,()=>{this.resultPending=false;this.hideStoryVideos();if(this.state==='ending')this.showResult(success);});
       });
     }
     clearGameOverIris(){
@@ -527,6 +613,9 @@
         if(this.alertSound.paused)this.alertSound.play().catch(()=>{});
         this.alertTimer=setTimeout(()=>this.stopAlert(),Math.max(0,1-this.alertSound.currentTime)*1000);
       }else this.alertSound.pause();
+      if(audible&&this.cameraSoundActive&&!this.cameraSound.ended){
+        if(this.cameraSound.paused)this.cameraSound.play().catch(()=>{});
+      }else this.cameraSound.pause();
       if(audible&&this.bookDestroyActive&&!this.bookDestroySound.ended){
         if(this.bookDestroySound.paused)this.bookDestroySound.play().catch(()=>{});
       }else this.bookDestroySound.pause();

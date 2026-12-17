@@ -179,3 +179,14 @@
   .result-panel,.result-mark,.result-content h1,.result-summary-card,.result-reason,.result-screen .ending-message.revealed,.result-actions>button {animation:none}
   .result-summary-value {transition:none}
 }
+
+/* [추가] 스토리 영상 오버레이 — 시작 영상은 메뉴 위, 엔딩 영상은 아이리스(z-index 5) 아래 */
+.story-video{position:absolute;inset:0;z-index:4;background:#05060a;opacity:0;transition:opacity .35s ease}
+#intro-video{z-index:7}
+.story-video.visible{opacity:1}
+.story-video video{display:block;width:100%;height:100%;object-fit:cover}
+.story-video .skip-video{position:absolute;right:24px;bottom:24px;z-index:1;opacity:.85}
+
+/* [추가] 자동재생이 막혔을 때 시작 영상 위 안내 */
+.story-video.needs-tap{cursor:pointer}
+.story-video.needs-tap::after{content:'▶  화면을 눌러 시작';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:18px 30px;border-radius:999px;background:#ffffffe6;color:#1c2a6b;font-size:clamp(20px,3vw,28px);font-weight:700;pointer-events:none}

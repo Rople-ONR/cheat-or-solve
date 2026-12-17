@@ -17,7 +17,7 @@ function setup() {
       play() {this.paused=false;this.playCount++;return Promise.resolve();},
       cloneNode(){return element(Symbol('audio'));},
       animate() {return {finished: Promise.resolve()};},
-      replaceChildren(...children) {this.children = children;},
+      querySelector() {return null;}, replaceChildren(...children) {this.children = children;},
     });
     return elements.get(id);
   };
@@ -184,9 +184,15 @@ test('pause freezes detection and resume returns to the same cinematic', () => {
 test('AI books disappear only after every question window has closed; solving does not duplicate books', () => {
   const {game, world, element, context} = setup();context.AFRAME={THREE:{Vector3:class {}}};
   game.books=17;game.segmentBooks=5;game.levelBooks=[17,0,0];game.state='question';
+  game.sound=true;game.musicStarted=true;
+  const camera=element('camera-sound');
   game.answer(null,true);
   assert.equal(game.books,17);assert.equal(game.aiBooksLost,0);assert.equal(world.loss,undefined);
-  game.update(1.1);assert.equal(game.books,17);assert.equal(world.loss,undefined);
+  assert.equal(camera.playCount,0);
+  game.update(.56);assert.equal(camera.playCount,1);assert.equal(camera.paused,false);
+  game.update(.54);assert.equal(game.books,17);assert.equal(world.loss,undefined);
+  assert.equal(element('answer-status').textContent,'문제지를 스캔하는 중');
+  game.update(.66);assert.equal(world.loss,undefined);assert.equal(camera.paused,true);
   game.update(.13);assert.equal(world.loss.amount,5);assert.equal(game.books,17);assert.equal(game.state,'detecting');
   assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
   world.loss.fade();world.loss.commit();world.loss.complete();
@@ -322,6 +328,7 @@ test('scanner alert stops after one second and pause resumes only the remaining 
 test('game-over iris closes before the result is revealed', () => {
   const {game,element}=setup();game.motionReduced=false;game.state='ending';element('result').hidden=true;
   game.queueResult(false);game.queueResult(false);
+  assert.equal(element('fail-video').hidden,false,'fall ending video plays first');element('fail-video-player').onended();
   assert.equal(game.jobs.length,1,'the transition is queued only once');
   const opening=element('game-over-iris-opening'),radius=()=>Number(opening.getAttribute('r'));
   const initial=radius();assert.ok(initial>Math.hypot(1440,900)/2,'initial opening covers the complete viewport');
@@ -333,9 +340,9 @@ test('game-over iris closes before the result is revealed', () => {
 
 test('success uses the existing ending hold without an iris and restart clears blackout', () => {
   const {game,element}=setup();game.motionReduced=false;game.reset();game.state='ending';
-  game.queueResult(true);assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);
-  game.update(.79);assert.equal(game.state,'ending');game.update(.02);assert.equal(game.state,'result');
-  game.reset();game.state='ending';game.queueResult(false);game.update(.5);assert.notEqual(game.gameOverIris,null);
+  game.queueResult(true);assert.equal(element('success-video').hidden,false,'success video plays first');element('success-video-player').onended();assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);
+  game.update(.29);assert.equal(game.state,'ending');game.update(.02);assert.equal(game.state,'result');
+  game.reset();game.state='ending';game.queueResult(false);element('fail-video-player').onended();game.update(.5);assert.notEqual(game.gameOverIris,null);
   game.reset();game.state='menu';game.update(3);
   assert.equal(game.gameOverIris,null);assert.equal(element('game-over-iris').hidden,true);assert.equal(game.state,'menu');
 });
@@ -369,7 +376,7 @@ test('result statistics start at zero and count up one at a time to exact totals
 
 test('pause after AI closes the dialog cannot reopen the question before book loss', () => {
   const {game,world,element}=setup();game.state='question';game.questionClosed=false;game.books=3;game.segmentBooks=3;game.levelBooks=[3,0,0];
-  game.answer(null,true);game.update(1.1);assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
+  game.answer(null,true);game.update(1.76);assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
   game.pause();game.resume();assert.equal(element('question-panel').hidden,true);assert.equal(element('modal-layer').hidden,true);
   game.update(.13);world.loss.commit();world.loss.complete();
   assert.equal(game.books,0);assert.equal(game.state,'running','AI leaving no books does not cause a detector defeat');

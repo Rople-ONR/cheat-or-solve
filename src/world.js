@@ -25,6 +25,10 @@
       this.modelEl=document.querySelector('#player-model');
       const cameraRig=document.querySelector('#camera');
       this.camera=cameraRig.getObject3D('camera');
+      this.studySurface=document.getElementById('study-surface');
+      this.scene.addEventListener('rendererresize',()=>{
+        if(this.mode==='study')this.frameStudy();
+      });
       cameraRig.object3D.position.set(0,0,0);
       this.mode='menu'; this.tweens=[]; this.rows=[]; this.particles=[]; this.clouds=[];
       this.distance=0;this.x=0;this.targetX=0;this.time=0;this.bookMeshes=[];this.lossVisuals=[];this.pickupFlights=[];
@@ -176,6 +180,8 @@
         const desk=new T.Group(),body=source.clone(true);body.scale.setScalar(scale);body.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);desk.add(body);desk.rotation.y=Math.PI;
         desk.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.material=Array.isArray(o.material)?o.material.map(m=>m.clone()):o.material.clone();}});
         g.add(desk);g.userData.desk=desk;g.userData.arrow.position.y=size.y*scale+.55;
+        // The tabletop of study_desk.glb is at y=0.57 in model coordinates.
+        g.userData.deskTop=(.57-bounds.min.y)*scale;
         g.traverse(o=>{if(o.isMesh)for(const material of (Array.isArray(o.material)?o.material:[o.material]))g.userData.materials.push({material,opacity:material.opacity,transparent:material.transparent,depthWrite:material.depthWrite});});
       });
       this.desksReady=true;
@@ -200,23 +206,67 @@
       this.studyPose=Object.values(bones).map(b=>({bone:b,from:original.get(b),to:b.quaternion.clone()}));
       this.studyPose.forEach(p=>p.bone.quaternion.copy(p.from));
     }
-    beginStudy(stage,gate){
+    studyView() {
+      const {clientWidth:width,clientHeight:height}=document.getElementById('game');
+      const aspect=width/Math.max(1,height);
+      const deskY=this.studyStation.userData.deskTop??.925;
+      const aim=new T.Vector3(0,deskY,this.studyStation.position.z-.17);
+      const distance=clamp(.47/(Math.tan(T.MathUtils.degToRad(this.camera.fov/2))*Math.min(aspect,1)),1.1,2.4);
+      const eye=aim.clone().add(new T.Vector3(0,distance,0));
+      // Point screen-up toward the far edge of the desk in the vertical view.
+      const up=new T.Vector3(0,0,-1);
+      const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye,aim,up));
+      return {width,height,deskY,eye,rotation};
+    }
+    frameStudy() {
+      const {width,height,deskY,eye,rotation}=this.studyView();
+      this.camera.position.copy(eye);this.camera.quaternion.copy(rotation);
+      this.camera.updateMatrixWorld(true);
+      const projection=new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);
+      // Project the desk plane so HTML controls stay in perspective and keep native click and focus behavior.
+      const origin=new T.Vector4(-.422,deskY+.006,this.studyStation.position.z-.366,1).applyMatrix4(projection);
+      const right=new T.Vector4(.844/800,0,0,0).applyMatrix4(projection);
+      const down=new T.Vector4(0,0,.782/760,0).applyMatrix4(projection);
+      const column=point=>[(point.x+point.w)*width/2,(point.w-point.y)*height/2,0,point.w];
+      const transform=[...column(right),...column(down),0,0,1,0,...column(origin)];
+      this.studySurface.style.transform='matrix3d('+transform.map(value=>value/origin.w).join(',')+')';
+    }
+    beginStudy(stage,gate,complete){
       if(!this.studyPose)this.makeStudyPose();
-      this.animateCharacter('Walking',false);this.seated=true;this.seatBlend=0;this.mode='study';
-      const station=this.checkpoints[COURSE.checkpointIndex(stage,gate)],from=this.player.position.clone();
+      this.animateCharacter('Walking',false);this.seated=true;this.seatBlend=0;this.mode='study-entering';
+      const station=this.checkpoints[COURSE.checkpointIndex(stage,gate)];
+      this.studyStation=station;station.userData.arrow.visible=false;
       this.studyOrigin=new T.Vector3(0,0,-(stage*COURSE.levelLength+COURSE.gateStops[stage][gate]));
-      const target=new T.Vector3(0,-.14,station.position.z+.16);
-      this.tween(.4,t=>{this.seatBlend=t;this.player.position.lerpVectors(from,target,t);this.player.rotation.z=0;});
+      const from=this.player.position.clone(),target=new T.Vector3(0,-.14,station.position.z+.16);
+      const cameraFrom=this.camera.position.clone(),rotationFrom=this.camera.quaternion.clone();
+      const {eye,rotation}=this.studyView();
+      this.tween(.62,t=>{
+        this.seatBlend=t;this.player.position.lerpVectors(from,target,t);this.player.rotation.z=0;
+        this.camera.position.lerpVectors(cameraFrom,eye,t);this.camera.quaternion.copy(rotationFrom).slerp(rotation,t);
+        this.player.visible=t<.72;
+      },()=>{
+        this.mode='study';this.frameStudy();complete();
+      });
     }
     leaveStudy(stage,gate,complete){
-      this.studyLeaving=true;
-      const station=this.checkpoints[COURSE.checkpointIndex(stage,gate)],from=this.player.position.clone(),blend=this.seatBlend||0;
+      this.studyLeaving=true;this.mode='study-leaving';
+      const station=this.checkpoints[COURSE.checkpointIndex(stage,gate)];
+      const from=this.player.position.clone(),blend=this.seatBlend;
+      const cameraFrom=this.camera.position.clone(),rotationFrom=this.camera.quaternion.clone();
+      const eye=this.studyOrigin.clone().add(new T.Vector3(0,5.4,8.8));
+      const aim=this.studyOrigin.clone().add(new T.Vector3(0,.9,-7));
+      const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye,aim,this.camera.up));
       station.userData.materials.forEach(({material})=>{material.transparent=true;material.depthWrite=false;material.needsUpdate=true;});
-      this.tween(.55,t=>{
+      this.tween(.62,t=>{
         this.seatBlend=blend*(1-t);this.player.position.lerpVectors(from,this.studyOrigin,t);
+        this.camera.position.lerpVectors(cameraFrom,eye,t);this.camera.quaternion.copy(rotationFrom).slerp(rotation,t);
+        this.player.visible=t>.48;
         station.scale.setScalar(1-.18*t);station.position.y=-.12*t;
-        station.userData.materials.forEach(({material,opacity})=>{material.transparent=true;material.depthWrite=false;material.opacity=opacity*(1-t);});
-      },()=>{station.visible=false;this.seated=false;this.studyLeaving=false;this.seatBlend=0;this.mode='follow';complete();});
+        station.userData.materials.forEach(({material,opacity})=>{material.opacity=opacity*(1-t);});
+      },()=>{
+        station.visible=false;this.player.visible=true;this.seated=false;this.studyLeaving=false;this.seatBlend=0;
+        this.mode='follow';complete();
+      });
     }
     buildGoal() {
       const goalZ=offset=>-COURSE.climbStart-offset;
@@ -416,7 +466,7 @@
     }
     tween(duration,update,complete=()=>{},easing=true) {this.tweens.push({duration,time:0,update,complete,easing});}
     setMenu() {
-      this.blob.visible=true;
+      this.blob.visible=true;this.player.visible=true;
       this.seated=false;this.studyLeaving=false;this.seatBlend=0;
       this.mode='menu';this.distance=0;this.x=0;this.targetX=0;this.player.position.set(0,0,0);this.player.rotation.set(0,0,0);this.camera.position.set(4.4,3.1,-5.5);this.camera.lookAt(0,1,0);this.blob.position.set(0,.012,0);this.animateCharacter('Walking',false);
     }
@@ -425,7 +475,7 @@
       this.levelGates.forEach(gate=>{gate.userData.opened=false;gate.userData.leaves.forEach(({leaf})=>leaf.rotation.y=0);this.paintLevelGate(gate,false);});
       this.hazards.reset();
       this.ghostStairs.children.forEach(g=>g.traverse(o=>{if(o.isMesh)o.material.dispose();}));this.ghostStairs.clear();
-      this.scatterPickups();this.checkpoints.forEach(g=>{g.visible=true;g.scale.setScalar(1);g.position.y=0;g.userData.materials.forEach(({material,opacity,transparent,depthWrite})=>{material.opacity=opacity;material.transparent=transparent;material.depthWrite=depthWrite;material.needsUpdate=true;});});
+      this.scatterPickups();this.checkpoints.forEach(g=>{g.visible=true;g.userData.arrow.visible=true;g.scale.setScalar(1);g.position.y=0;g.userData.materials.forEach(({material,opacity,transparent,depthWrite})=>{material.opacity=opacity;material.transparent=transparent;material.depthWrite=depthWrite;material.needsUpdate=true;});});
       this.stackCapacity=0;this.setResources(0);this.setMenu();
     }
     startCamera(complete) {
@@ -440,9 +490,6 @@
       const p=this.player.position;
       if(this.mode==='follow'){
         const target=new T.Vector3(p.x*.18,p.y+5.4,p.z+8.8);this.camera.position.lerp(target,1-Math.exp(-dt*9));this.camera.lookAt(p.x*.12,p.y+.9,p.z-7);
-      }else if(this.mode==='study'){
-        const z=this.studyOrigin.z;
-        this.camera.position.lerp(new T.Vector3(1.5,4.5,z+6.5),1-Math.exp(-dt*4));this.camera.lookAt(0,.9,z-12);
       }else if(this.mode==='climb'){
         const target=new T.Vector3(3.8,p.y+3.6,p.z+6.5);this.camera.position.lerp(target,1-Math.exp(-dt*8));this.camera.lookAt(p.x,p.y+1.1,p.z-1.4);
       }
